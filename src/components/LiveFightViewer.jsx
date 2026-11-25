@@ -1,0 +1,135 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { describeEvent } from "../engine/commentary.js";
+import { buildTimeline, stepDurationMs, latestEventAt, healthPct, staminaPct } from "../ui/playback.js";
+import Octagon from "./Octagon.jsx";
+
+// Plays back an ALREADY-FINISHED fight. Everything here is read off the
+// result's events; nothing is simulated or re-rolled.
+export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) {
+  const steps = useMemo(() => buildTimeline(result), [result]);
+  const names = useMemo(() => ({ A: fighterA.name, B: fighterB.name }), [fighterA, fighterB]);
+  const [index, setIndex] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const [paused, setPaused] = useState(false);
+
+  const step = steps[index];
+
+  useEffect(() => {
+    if (paused) return undefined;
+    if (step.kind === "final") {
+      const t = setTimeout(onDone, 900);
+      return () => clearTimeout(t);
+    }
+    const t = setTimeout(() => setIndex((i) => Math.min(i + 1, steps.length - 1)), stepDurationMs(step) / speed);
+    return () => clearTimeout(t);
+  }, [index, speed, paused, step, steps.length, onDone]);
+
+  const ev = latestEventAt(steps, index);
+  const momentum = ev ? ev.momentum : 0;
+  const snap = ev ? ev.snapshot : { A: { damage: 0, fatigue: 0 }, B: { damage: 0, fatigue: 0 } };
+  const position = ev ? ev.positionAfter : { type: "standing", top: null };
+  const round = step.kind === "final" ? (result.finish?.round ?? result.totalRounds) : step.round;
+  const clock = step.kind === "round_start" ? "0:00" : step.kind === "round_end" ? "5:00" : ev?.clock ?? "0:00";
+  const fx = step.kind === "event" ? effectFor(step.event) : "";
+
+  const feed = useMemo(() => {
+    const lines = [];
+    for (let i = 0; i <= index && i < steps.length; i++) {
+      const s = steps[i];
+      if (s.kind === "event") lines.push({ key: `e${s.event.index}`, round: s.round, clock: s.event.clock, text: describeEvent(s.event, names), side: s.event.actor, big: s.event.finish || s.event.type === "knockdown" || s.event.type === "big_shot" });
+      if (s.kind === "round_start") lines.push({ key: `rs${s.round}`, divider: true, text: `ROUND ${s.round}` });
+    }
+    return lines.reverse().slice(0, 9);
+  }, [index, steps, names]);
+
+  // Center-anchored tug of war: red (A) grows left, blue (B) grows right.
+  const fillWidth = Math.abs(momentum) * 50;
+  const fillLeft = momentum >= 0 ? 50 - fillWidth : 50;
+
+  return (
+    <div className={`live ${fx}`}>
+      <div className="live-head">
+        <FighterStatus side="A" fighter={fighterA} snap={snap.A} />
+        <div className="live-clock">
+          <div className="mono live-round">ROUND {round} / {result.totalRounds}</div>
+          <div className="live-time mono">{clock}</div>
+          <div className="round-pips">
+            {Array.from({ length: result.totalRounds }, (_, i) => (
+              <span key={i} className={i + 1 < round ? "done" : i + 1 === round ? "now" : ""} />
+            ))}
+          </div>
+        </div>
+        <FighterStatus side="B" fighter={fighterB} snap={snap.B} />
+      </div>
+
+      <div className="momentum">
+        <div className="momentum-labels mono">
+          <span className={`red ${momentum > 0.3 ? "lead" : ""}`}>◀ RED</span>
+          <span>MOMENTUM</span>
+          <span className={`blue ${momentum < -0.3 ? "lead" : ""}`}>BLUE ▶</span>
+        </div>
+        <div className="momentum-track">
+          <div className={`momentum-fill ${momentum >= 0 ? "red" : "blue"} ${ev?.flipped ? "flip" : ""}`} style={{ left: `${fillLeft}%`, width: `${fillWidth}%` }} />
+          <div className="momentum-center" />
+        </div>
+      </div>
+
+      <div className="live-body">
+        <Octagon position={position} fx={fx} />
+        <ol className="feed" aria-live="polite">
+          {feed.map((l) => l.divider ? (
+            <li key={l.key} className="feed-divider mono">{l.text}</li>
+          ) : (
+            <li key={l.key} className={`feed-line side-${l.side} ${l.big ? "big" : ""}`}>
+              <span className="mono feed-clock">{l.clock}</span>
+              <span>{l.text}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {step.kind === "round_end" && !result.finish && (
+        <div className="round-banner mono">END OF ROUND {step.round}</div>
+      )}
+
+      <div className="live-controls">
+        <button onClick={() => setPaused((p) => !p)}>{paused ? "Play" : "Pause"}</button>
+        <div className="segmented small">
+          {[1, 2, 4].map((s) => (
+            <button key={s} className={speed === s ? "on" : ""} onClick={() => setSpeed(s)}>{s}x</button>
+          ))}
+        </div>
+        <button onClick={onDone}>Skip to result</button>
+      </div>
+    </div>
+  );
+}
+
+function effectFor(e) {
+  if (e.finish) return "fx-finish";
+  if (e.type === "knockdown") return "fx-knockdown";
+  if (e.type === "big_shot") return "fx-big";
+  return "";
+}
+
+function FighterStatus({ side, fighter, snap }) {
+  const hp = healthPct(snap.damage);
+  const st = staminaPct(snap.fatigue);
+  return (
+    <div className={`status status-${side}`}>
+      <div className="status-name">{fighter.name}</div>
+      <div className="status-nick">“{fighter.nickname}”</div>
+      <Meter label="HEALTH" pct={hp} kind={hp < 35 ? "danger" : "health"} side={side} />
+      <Meter label="STAMINA" pct={st} kind="stamina" side={side} />
+    </div>
+  );
+}
+
+function Meter({ label, pct, kind, side }) {
+  return (
+    <div className={`meter meter-${kind} meter-${side}`}>
+      <span className="meter-label mono">{label}</span>
+      <span className="meter-track"><span className="meter-fill" style={{ width: `${pct}%` }} /></span>
+    </div>
+  );
+}
