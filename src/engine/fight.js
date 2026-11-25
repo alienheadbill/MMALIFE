@@ -8,23 +8,29 @@
 //
 // A fight is a series of rounds, and each round is a series of exchanges.
 // Each exchange resolves one thing: a striking exchange, a takedown attempt,
-// a ground exchange, or a submission attempt. That's the unit where
-// player-chosen moves plug in later: an exchange becomes "which move did
-// each fighter commit to", instead of the engine choosing for them.
+// a ground exchange, a submission attempt, or a signature move.
 //
 // State carried across the whole fight:
 //   damage   - accumulated, raises knockdown/stoppage risk and saps output
 //   fatigue  - grows every exchange from (100 - CARDIO), more when grappling
 //   momentum - -1..1 tug of war (+ favors corner A). Snowballs a little:
-//              the fighter with momentum lands and finishes slightly more.
+//              the fighter with momentum lands and finishes slightly more,
+//              and only the fighter holding enough of it can attempt a
+//              signature move (see moves.js). Attempts spend it.
+//
+// Each fighter's game plan (pace / where / risk, see moves.js) nudges the
+// engine's choices. A neutral plan and no signatures reproduce engine v1
+// exactly, including RNG consumption, so plain stat-only fighters still
+// calibrate the same way.
 //
 // Starting math adapted from cagelab's round-based simulateRounds (phase
 // output, POWER vs CHIN damage, fatigue from CARDIO), rebuilt at exchange
 // granularity. Tuning targets live in scripts/calibrate.mjs.
 
 import { createRng } from "./rng.js";
+import { normalizePlan, signatureGate, signaturePosition, signatureCategory, TECHNIQUE_BY_ID, BOTTOM_GATE_DISCOUNT } from "./moves.js";
 
-export const ENGINE_VERSION = 1;
+export const ENGINE_VERSION = 2;
 export const ATTR_KEYS = ["STRIKING", "GRAPPLING", "WRESTLING", "CARDIO", "POWER", "CHIN", "SPEED", "IQ"];
 export const ROUND_SECONDS = 300;
 export const EXCHANGES_PER_ROUND = 8;
@@ -53,9 +59,14 @@ export function formatClock(seconds) {
 function makeCorner(fighter) {
   return {
     attrs: fighter.attrs,
+    plan: normalizePlan(fighter.plan),
+    signatures: fighter.signatures ?? [],
     damage: 0,
     fatigue: 0,
-    stats: { sigLanded: 0, tdLanded: 0, tdAttempts: 0, subAttempts: 0, knockdowns: 0, controlSecs: 0 },
+    stats: {
+      sigLanded: 0, tdLanded: 0, tdAttempts: 0, subAttempts: 0, knockdowns: 0, controlSecs: 0,
+      signatureAttempts: 0, signatureLanded: 0,
+    },
   };
 }
 
@@ -73,8 +84,19 @@ function chinFactor(c) {
   return 1.45 - c.attrs.CHIN / 130;
 }
 
+function topGame(c) {
+  return eff(c, "WRESTLING") * 0.6 + eff(c, "GRAPPLING") * 0.4;
+}
+
+function bottomGame(c) {
+  return eff(c, "WRESTLING") * 0.5 + eff(c, "GRAPPLING") * 0.5;
+}
+
 function shootChance(att, def) {
-  return clamp(0.08 + (att.attrs.WRESTLING - def.attrs.WRESTLING) / 200 + (att.attrs.GRAPPLING - def.attrs.GRAPPLING) / 500, 0.02, 0.28);
+  return clamp(
+    0.08 + (att.attrs.WRESTLING - def.attrs.WRESTLING) / 200 + (att.attrs.GRAPPLING - def.attrs.GRAPPLING) / 500 + att.plan.where * 0.1,
+    0.02, att.plan.where > 0 ? 0.38 : 0.28,
+  );
 }
 
 // ---- Exchange resolvers ---------------------------------------------------
@@ -113,7 +135,8 @@ function takedownAttempt(side, C, momentum, rng) {
 }
 
 function strikeExchange(C, momentum, rng) {
-  const pA = clamp(0.5 + (strikeRating(C.A) - strikeRating(C.B)) / 90 + momentum * 0.1, 0.2, 0.8);
+  const paceEdge = (C.A.plan.pace - C.B.plan.pace) * 0.03;
+  const pA = clamp(0.5 + (strikeRating(C.A) - strikeRating(C.B)) / 90 + momentum * 0.1 + paceEdge, 0.2, 0.8);
   const w = rng.chance(pA) ? "A" : "B";
   const l = other(w);
   const W = C[w];
@@ -123,7 +146,9 @@ function strikeExchange(C, momentum, rng) {
   W.stats.sigLanded += landed[w];
   L.stats.sigLanded += landed[l];
 
-  const bigChance = clamp(0.1 + (W.attrs.POWER - L.attrs.CHIN) / 250 + momentum * sign(w) * 0.03, 0.03, 0.18);
+  // Risk: a reckless winner throws more bombs; a reckless loser is easier to catch.
+  const riskMult = (1 + W.plan.risk * 0.35) * (1 + L.plan.risk * 0.2);
+  const bigChance = clamp(0.1 + (W.attrs.POWER - L.attrs.CHIN) / 250 + momentum * sign(w) * 0.03, 0.03, 0.18) * riskMult;
   const big = rng.chance(bigChance);
   const quality = rng.next();
   const damage = (2.5 + (eff(W, "POWER") / 100) * 5 * (0.5 + quality)) * chinFactor(L) * (big ? 2.4 : 1);
@@ -157,9 +182,10 @@ function groundExchange(C, top, momentum, rng) {
   const T = C[top];
   const Bo = C[bottom];
 
-  const bottomGame = eff(Bo, "WRESTLING") * 0.5 + eff(Bo, "GRAPPLING") * 0.5;
-  const topGame = eff(T, "WRESTLING") * 0.6 + eff(T, "GRAPPLING") * 0.4;
-  const escape = clamp(0.28 + (bottomGame - topGame) / 110 - momentum * sign(top) * 0.08, 0.08, 0.65);
+  // A bottom fighter who wants it standing works harder to get up; a top
+  // fighter who wants it on the mat works harder to keep it there.
+  const planPull = -Bo.plan.where * 0.08 - T.plan.where * 0.06;
+  const escape = clamp(0.28 + (bottomGame(Bo) - topGame(T)) / 110 - momentum * sign(top) * 0.08 + planPull, 0.08, 0.65);
   if (rng.chance(escape)) {
     return {
       type: "escape", actor: bottom, target: top,
@@ -169,7 +195,7 @@ function groundExchange(C, top, momentum, rng) {
     };
   }
 
-  const subTop = clamp(0.14 + (T.attrs.GRAPPLING - Bo.attrs.GRAPPLING) / 220, 0.04, 0.3);
+  const subTop = clamp(0.14 + (T.attrs.GRAPPLING - Bo.attrs.GRAPPLING) / 220, 0.04, 0.3) * (1 + T.plan.risk * 0.3);
   const subBottom = clamp(0.03 + (Bo.attrs.GRAPPLING - T.attrs.GRAPPLING) / 260, 0.01, 0.12);
   const r = rng.next();
   if (r < subTop) return subAttempt(top, false, C, momentum, rng);
@@ -214,10 +240,163 @@ function subAttempt(side, fromBottom, C, momentum, rng) {
   if (rng.chance(p)) {
     return { ...base, type: "submission", finish: { method: "Submission", by: side, technique }, position: { type: "ground", top: fromBottom ? def : side } };
   }
-  let position;
-  if (fromBottom) position = rng.chance(0.4) ? STANDING : { type: "ground", top: def };
-  else position = rng.chance(0.35) ? STANDING : { type: "ground", top: side };
-  return { ...base, type: "sub_defended", position };
+  return { ...base, type: "sub_defended", position: failedSubPosition(side, fromBottom, rng) };
+}
+
+function failedSubPosition(side, fromBottom, rng) {
+  if (fromBottom) return rng.chance(0.4) ? STANDING : { type: "ground", top: other(side) };
+  return rng.chance(0.35) ? STANDING : { type: "ground", top: side };
+}
+
+// ---- Signature moves ------------------------------------------------------
+
+// Signatures are gated by momentum (see moves.js). Standing and on top, every
+// gate is > 0.3, so only the fighter holding momentum can qualify. Guard
+// submissions are comeback moves: from the bottom the gate drops by
+// BOTTOM_GATE_DISCOUNT, so a fighter who's only a little behind can still
+// throw one up. Returns null without touching the RNG when nobody has an
+// eligible move, which is what keeps signature-less fights identical to v1.
+function eligibleSignatures(C, side, position, momentum) {
+  const own = momentum * sign(side);
+  const role = position.type === "standing" ? "standing" : position.top === side ? "top" : "bottom";
+  const discount = role === "bottom" ? BOTTOM_GATE_DISCOUNT : 0;
+  return C[side].signatures.filter((s) => signaturePosition(s) === role && signatureGate(s) - discount <= own);
+}
+
+function maybeSignature(C, position, momentum, rng) {
+  const order = momentum >= 0 ? ["A", "B"] : ["B", "A"];
+  for (const side of order) {
+    const eligible = eligibleSignatures(C, side, position, momentum);
+    if (eligible.length === 0) continue;
+
+    const attemptChance = clamp(0.4 + C[side].plan.risk * 0.25, 0.15, 0.65);
+    if (!rng.chance(attemptChance)) return null;
+
+    // Weighted toward the bigger moves the fighter can currently afford.
+    const total = eligible.reduce((s, m) => s + m.power + m.speed, 0);
+    let roll = rng.next() * total;
+    let sig = eligible[eligible.length - 1];
+    for (const m of eligible) {
+      roll -= m.power + m.speed;
+      if (roll < 0) { sig = m; break; }
+    }
+    return resolveSignature(side, sig, C, rng);
+  }
+  return null;
+}
+
+function resolveSignature(side, sig, C, rng) {
+  const def = other(side);
+  const A = C[side];
+  const D = C[def];
+  const category = signatureCategory(sig);
+  A.stats.signatureAttempts++;
+  const techName = TECHNIQUE_BY_ID[sig.technique].name;
+  const base = {
+    type: "signature", actor: side, target: def,
+    technique: techName,
+    signature: { technique: sig.technique, name: techName, category, power: sig.power, speed: sig.speed },
+    spend: signatureGate(sig) * 0.5,
+  };
+  const landedSig = (extra) => {
+    A.stats.signatureLanded++;
+    return { ...base, landedSignature: true, ...extra };
+  };
+  const missed = (extra) => ({ ...base, landedSignature: false, ...extra });
+
+  if (category === "strike") {
+    const p = clamp(0.2 + sig.speed * 0.06 + (strikeRating(A) - strikeRating(D)) / 80, 0.1, 0.75);
+    if (!rng.chance(p)) {
+      const counter = (2 + rng.next() * 3) * chinFactor(A);
+      A.damage += counter;
+      return missed({ damage: 0, counterDamage: counter, points: { [def]: 3 }, exertion: { [side]: 1.6, [def]: 1 }, position: STANDING });
+    }
+    const damage = (5 + (eff(A, "POWER") / 100) * 7) * (1 + (sig.power - 1) * 0.22) * chinFactor(D);
+    D.damage += damage;
+    A.stats.sigLanded += 1;
+    let knockdown = false;
+    let finish = null;
+    let position = STANDING;
+    const kd = clamp(0.04 + sig.power * 0.07 + (D.damage - 20) / 100 + (A.attrs.POWER - D.attrs.CHIN) / 200, 0.1, 0.85);
+    if (rng.chance(kd)) {
+      knockdown = true;
+      A.stats.knockdowns++;
+      const ko = clamp(0.18 + sig.power * 0.05 + (D.damage - 30) / 100 + (A.attrs.POWER - D.attrs.CHIN) / 150, 0.1, 0.9);
+      if (rng.chance(ko)) finish = { method: "KO/TKO", by: side, technique: techName };
+      else if (rng.chance(0.5)) position = { type: "ground", top: side };
+    }
+    if (!finish && D.damage >= STOPPAGE_DAMAGE) finish = { method: "KO/TKO", by: side, technique: techName };
+    return landedSig({
+      damage, knockdown, finish, position,
+      points: { [side]: damage / 2.5 + 3 + (knockdown ? 4 : 0) },
+      exertion: { [side]: 1.3, [def]: 1 },
+    });
+  }
+
+  if (category === "takedown") {
+    A.stats.tdAttempts++;
+    const p = clamp(0.36 + sig.speed * 0.07 + (eff(A, "WRESTLING") - eff(D, "WRESTLING")) / 90, 0.12, 0.85);
+    if (!rng.chance(p)) {
+      return missed({ damage: 0, points: { [def]: 2 }, exertion: { [side]: 2, [def]: 1.2 }, position: STANDING });
+    }
+    A.stats.tdLanded++;
+    const damage = (1.5 + sig.power * 1.6) * chinFactor(D);
+    D.damage += damage;
+    let finish = null;
+    if (sig.power >= 4 && rng.chance(clamp((D.damage - 50) / 120 + 0.02 * sig.power, 0, 0.25))) {
+      finish = { method: "KO/TKO", by: side, technique: techName };
+    }
+    return landedSig({
+      damage, finish,
+      points: { [side]: 3 + damage / 2 },
+      exertion: { [side]: 1.5, [def]: 1.5 },
+      position: { type: "ground", top: side },
+    });
+  }
+
+  if (category === "ground_strike") {
+    const p = clamp(0.45 + sig.speed * 0.06 + (topGame(A) - bottomGame(D)) / 120, 0.2, 0.85);
+    if (!rng.chance(p)) {
+      return missed({ damage: 0, points: { [def]: 1.5 }, exertion: { [side]: 1.5, [def]: 1.5 }, position: STANDING });
+    }
+    const damage = (3 + (eff(A, "POWER") / 100) * 5) * (1 + (sig.power - 1) * 0.2) * chinFactor(D);
+    D.damage += damage;
+    A.stats.sigLanded += rng.int(4, 8);
+    let finish = null;
+    if (D.damage >= STOPPAGE_DAMAGE || (D.damage > 45 && rng.chance(clamp((D.damage - 45) / 110 + sig.power * 0.04, 0, 0.8)))) {
+      finish = { method: "KO/TKO", by: side, technique: techName };
+    }
+    return landedSig({
+      damage, finish,
+      points: { [side]: damage / 2.5 + 3 },
+      exertion: { [side]: 1.4, [def]: 1.4 },
+      position: { type: "ground", top: side },
+    });
+  }
+
+  // top_sub / bottom_sub
+  const fromBottom = category === "bottom_sub";
+  A.stats.subAttempts++;
+  const p = clamp(
+    0.02 + sig.speed * 0.03 + sig.power * 0.035 + (eff(A, "GRAPPLING") - eff(D, "GRAPPLING")) / 130
+      + D.fatigue * 0.3 + D.damage / 400 - (fromBottom ? 0.04 : 0),
+    0.04, 0.55,
+  );
+  if (rng.chance(p)) {
+    return landedSig({
+      damage: 0,
+      finish: { method: "Submission", by: side, technique: techName },
+      points: { [side]: 4 },
+      exertion: { [side]: 1.7, [def]: 1.6 },
+      position: { type: "ground", top: fromBottom ? def : side },
+    });
+  }
+  return missed({
+    damage: 0,
+    points: { [side]: 1, [def]: 1.5 },
+    exertion: { [side]: 1.9, [def]: 1.5 },
+    position: failedSubPosition(side, fromBottom, rng),
+  });
 }
 
 // ---- Scoring --------------------------------------------------------------
@@ -275,13 +454,17 @@ export function simulateFight(fighterA, fighterB, options = {}) {
       if (position.type === "ground") C[position.top].stats.controlSecs += t - prevT;
 
       const positionBefore = position;
-      const o = position.type === "standing"
-        ? standingExchange(C, momentum, rng)
-        : groundExchange(C, position.top, momentum, rng);
+      let o = maybeSignature(C, position, momentum, rng);
+      if (o) momentum -= sign(o.actor) * o.spend;
+      else {
+        o = position.type === "standing"
+          ? standingExchange(C, momentum, rng)
+          : groundExchange(C, position.top, momentum, rng);
+      }
 
       for (const side of ["A", "B"]) {
         const c = C[side];
-        const drain = ((100 - c.attrs.CARDIO) / 2600 + 0.004) * (o.exertion?.[side] ?? 1);
+        const drain = ((100 - c.attrs.CARDIO) / 2600 + 0.004) * (o.exertion?.[side] ?? 1) * (1 + c.plan.pace * 0.25);
         c.fatigue = clamp(c.fatigue + drain, 0, MAX_FATIGUE);
       }
 
@@ -298,7 +481,7 @@ export function simulateFight(fighterA, fighterB, options = {}) {
       prevT = t;
       if (o.finish) finish = { ...o.finish, round, time: t, clock: formatClock(t) };
 
-      events.push({
+      const event = {
         index: events.length,
         round, t, clock: formatClock(t),
         type: o.type, actor: o.actor, target: o.target,
@@ -312,7 +495,13 @@ export function simulateFight(fighterA, fighterB, options = {}) {
           A: { damage: r1(C.A.damage), fatigue: r3(C.A.fatigue) },
           B: { damage: r1(C.B.damage), fatigue: r3(C.B.fatigue) },
         },
-      });
+      };
+      if (o.type === "signature") {
+        event.signature = o.signature;
+        event.landedSignature = o.landedSignature;
+        event.knockdown = !!o.knockdown;
+      }
+      events.push(event);
     }
 
     if (!finish && position.type === "ground") C[position.top].stats.controlSecs += ROUND_SECONDS - prevT;

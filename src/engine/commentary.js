@@ -45,7 +45,7 @@ const TEMPLATES = {
     (a, b, e) => `Tight ${e.technique} attempt from ${a}. ${b} survives.`,
   ],
   submission: [
-    (a, b, e) => `${a} locks in the ${e.technique}... ${b} TAPS!`,
+    (a, b, e) => `${a} locks in the ${e.technique}... ${b} taps!`,
   ],
 };
 
@@ -54,9 +54,47 @@ const FINISH_STRIKES = [
   (a, b) => `${b} is taking too much. The ref steps in. ${a} wins it!`,
 ];
 
+// Signature moves are a fighter's go-to techniques, always called by their
+// real names, the way a broadcast team would call them.
+const SIGNATURE_LINES = {
+  strike: {
+    finish: (a, b, t) => `${a} lands the ${t} and ${b} is out! The referee waves it off!`,
+    knockdown: (a, b, t) => `${a} goes to the ${t} and it drops ${b}!`,
+    landed: (a, b, t) => `${a} goes to the ${t} and lands it flush.`,
+    missed: (a, b, t) => `${a} looks for the ${t}, but ${b} reads it and counters.`,
+  },
+  takedown: {
+    finish: (a, b, t) => `${a} slams ${b} with ${an(t)} and ${b} is out cold!`,
+    landed: (a, b, t) => `${a} hits a textbook ${t} and puts ${b} on the mat.`,
+    missed: (a, b, t) => `${a} shoots for the ${t}, but ${b} defends.`,
+  },
+  ground_strike: {
+    finish: (a, b, t) => `${a} unloads ${t} and the referee steps in!`,
+    landed: (a, b, t) => `${a} lands heavy ${t}. ${b} needs to get out of there.`,
+    missed: (a, b, t) => `${a} postures up for ${t}, but ${b} scrambles out.`,
+  },
+  top_sub: {
+    finish: (a, b, t) => `${a} locks up the ${t}... ${b} taps!`,
+    missed: (a, b, t) => `${a} goes for the ${t}, but ${b} defends and escapes.`,
+  },
+  bottom_sub: {
+    finish: (a, b, t) => `Off the back, ${a} locks up the ${t}... ${b} taps!`,
+    missed: (a, b, t) => `${a} attacks with the ${t} from the bottom, but ${b} pulls free.`,
+  },
+};
+
+function describeSignature(event, a, b) {
+  const lines = SIGNATURE_LINES[event.signature.category];
+  let key = "missed";
+  if (event.finish) key = "finish";
+  else if (event.landedSignature) key = event.knockdown && lines.knockdown ? "knockdown" : "landed";
+  return (lines[key] ?? lines.finish)(a, b, event.signature.name);
+}
+
 export function describeEvent(event, names) {
   const a = names[event.actor];
   const b = names[event.target];
+  if (event.type === "signature") return describeSignature(event, a, b);
   if (event.finish && event.type !== "submission" && event.type !== "knockdown") {
     return pickVariant(FINISH_STRIKES, event.index)(a, b, event);
   }

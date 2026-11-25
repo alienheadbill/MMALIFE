@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { describeEvent } from "../engine/commentary.js";
 import { buildTimeline, stepDurationMs, latestEventAt, healthPct, staminaPct } from "../ui/playback.js";
 import Octagon from "./Octagon.jsx";
+import { sentenceCase } from "../ui/loadouts.js";
 
 // Plays back an ALREADY-FINISHED fight. Everything here is read off the
 // result's events; nothing is simulated or re-rolled.
@@ -36,7 +37,14 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
     const lines = [];
     for (let i = 0; i <= index && i < steps.length; i++) {
       const s = steps[i];
-      if (s.kind === "event") lines.push({ key: `e${s.event.index}`, round: s.round, clock: s.event.clock, text: describeEvent(s.event, names), side: s.event.actor, big: s.event.finish || s.event.type === "knockdown" || s.event.type === "big_shot" });
+      if (s.kind === "event") {
+        const e = s.event;
+        lines.push({
+          key: `e${e.index}`, round: s.round, clock: e.clock, text: describeEvent(e, names), side: e.actor,
+          big: e.finish || e.type === "knockdown" || e.type === "big_shot" || e.knockdown,
+          signature: e.type === "signature" ? e.signature.name : null,
+        });
+      }
       if (s.kind === "round_start") lines.push({ key: `rs${s.round}`, divider: true, text: `ROUND ${s.round}` });
     }
     return lines.reverse().slice(0, 9);
@@ -80,13 +88,24 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
           {feed.map((l) => l.divider ? (
             <li key={l.key} className="feed-divider mono">{l.text}</li>
           ) : (
-            <li key={l.key} className={`feed-line side-${l.side} ${l.big ? "big" : ""}`}>
+            <li key={l.key} className={`feed-line side-${l.side} ${l.big ? "big" : ""} ${l.signature ? "signature" : ""}`}>
               <span className="mono feed-clock">{l.clock}</span>
-              <span>{l.text}</span>
+              <span>
+                {l.signature && <span className="sig-tag mono">SIGNATURE</span>}
+                {l.text}
+              </span>
             </li>
           ))}
         </ol>
       </div>
+
+      {step.kind === "event" && step.event.type === "signature" && (
+        <div className={`sig-banner side-${step.event.actor} ${step.event.landedSignature ? "landed" : "missed"}`} key={step.event.index}>
+          <span className="mono">{step.event.actor === "A" ? fighterA.name : fighterB.name}</span>
+          <b>{sentenceCase(step.event.signature.name)}</b>
+          <span className="mono">{signatureOutcome(step.event)}</span>
+        </div>
+      )}
 
       {step.kind === "round_end" && !result.finish && (
         <div className="round-banner mono">END OF ROUND {step.round}</div>
@@ -105,9 +124,18 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
   );
 }
 
+const MISSED_LABEL = { strike: "COUNTERED", takedown: "STUFFED", ground_strike: "ESCAPED", top_sub: "ESCAPED", bottom_sub: "ESCAPED" };
+
+function signatureOutcome(e) {
+  if (e.finish) return e.signature.category.endsWith("_sub") ? "TAP!" : "FINISH!";
+  if (e.knockdown) return "KNOCKDOWN!";
+  return e.landedSignature ? "LANDS" : MISSED_LABEL[e.signature.category];
+}
+
 function effectFor(e) {
   if (e.finish) return "fx-finish";
-  if (e.type === "knockdown") return "fx-knockdown";
+  if (e.type === "knockdown" || e.knockdown) return "fx-knockdown";
+  if (e.type === "signature") return e.landedSignature ? "fx-big fx-signature" : "fx-signature";
   if (e.type === "big_shot") return "fx-big";
   return "";
 }

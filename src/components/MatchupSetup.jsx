@@ -1,10 +1,13 @@
 import React, { useMemo, useState } from "react";
-import { FIGHTERS, FIGHTER_BY_ID, ATTR_LABELS, overall } from "../data/fighters.js";
+import { FIGHTERS, ATTR_LABELS, overall } from "../data/fighters.js";
 import { estimateOdds, ATTR_KEYS } from "../engine/fight.js";
+import { signatureGate, signaturePosition, BOTTOM_GATE_DISCOUNT, TECHNIQUE_BY_ID } from "../engine/moves.js";
 import { decodeSeed } from "../engine/rng.js";
+import { planSummary, sentenceCase } from "../ui/loadouts.js";
 
-function CornerPicker({ side, value, otherValue, onPick }) {
-  const fighter = FIGHTER_BY_ID[value];
+const POSITION_SHORT = { standing: "STAND", top: "TOP", bottom: "GUARD" };
+
+function CornerPicker({ side, fighter, otherId, isCustom, onPick, onEdit }) {
   return (
     <section className={`corner corner-${side}`}>
       <div className="corner-label mono">{side === "A" ? "RED CORNER" : "BLUE CORNER"}</div>
@@ -23,12 +26,34 @@ function CornerPicker({ side, value, otherValue, onPick }) {
         ))}
       </div>
 
+      <div className="loadout-summary">
+        <div className="section-row">
+          <span className="section-title mono">GAME PLAN + SIGNATURE MOVES{isCustom ? " · CUSTOM" : ""}</span>
+          <button className="link-btn" onClick={onEdit}>Edit loadout</button>
+        </div>
+        <div className="plan-tags">
+          {planSummary(fighter.plan).map((t) => <span key={t}>{t}</span>)}
+        </div>
+        <ul className="sig-list">
+          {fighter.signatures.map((s) => {
+            const pos = signaturePosition(s);
+            const gate = Math.round((signatureGate(s) - (pos === "bottom" ? BOTTOM_GATE_DISCOUNT : 0)) * 100);
+            return (
+              <li key={s.technique}>
+                <b>{sentenceCase(TECHNIQUE_BY_ID[s.technique].name)}</b>
+                <span className="mono">{POSITION_SHORT[pos]} · P{s.power} S{s.speed} · {gate <= 0 ? "ANY" : `${gate}%`}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
       <div className="roster">
         {FIGHTERS.map((f) => (
           <button
             key={f.id}
-            className={`roster-chip ${f.id === value ? "selected" : ""}`}
-            disabled={f.id === otherValue}
+            className={`roster-chip ${f.id === fighter.id ? "selected" : ""}`}
+            disabled={f.id === otherId}
             onClick={() => onPick(f.id)}
           >
             <span>{f.name.split(" ").at(-1)}</span>
@@ -40,18 +65,22 @@ function CornerPicker({ side, value, otherValue, onPick }) {
   );
 }
 
-export default function MatchupSetup({ matchup, onChange, onFight }) {
+export default function MatchupSetup({ matchup, fighterA, fighterB, customIds, onChange, onEdit, onFight }) {
   const [code, setCode] = useState("");
-  const a = FIGHTER_BY_ID[matchup.a];
-  const b = FIGHTER_BY_ID[matchup.b];
-  const odds = useMemo(() => estimateOdds(a, b, { rounds: matchup.rounds, samples: 400 }), [a, b, matchup.rounds]);
+  // Keyed on content, not identity: resolved fighters are rebuilt every render.
+  const oddsKey = JSON.stringify([fighterA, fighterB, matchup.rounds]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const odds = useMemo(() => estimateOdds(fighterA, fighterB, { rounds: matchup.rounds, samples: 400 }), [oddsKey]);
   const codeSeed = code.trim() ? decodeSeed(code) : null;
   const codeInvalid = code.trim() !== "" && codeSeed === null;
 
   return (
     <div className="setup">
       <div className="corners">
-        <CornerPicker side="A" value={matchup.a} otherValue={matchup.b} onPick={(id) => onChange({ ...matchup, a: id })} />
+        <CornerPicker
+          side="A" fighter={fighterA} otherId={matchup.b} isCustom={customIds.includes(matchup.a)}
+          onPick={(id) => onChange({ ...matchup, a: id })} onEdit={() => onEdit("A")}
+        />
         <div className="versus">
           <div className="versus-mark">VS</div>
           <div className="odds">
@@ -67,7 +96,10 @@ export default function MatchupSetup({ matchup, onChange, onFight }) {
             <div className="odds-note">{Math.round(odds.finishRate * 100)}% chance it doesn't go the distance</div>
           </div>
         </div>
-        <CornerPicker side="B" value={matchup.b} otherValue={matchup.a} onPick={(id) => onChange({ ...matchup, b: id })} />
+        <CornerPicker
+          side="B" fighter={fighterB} otherId={matchup.a} isCustom={customIds.includes(matchup.b)}
+          onPick={(id) => onChange({ ...matchup, b: id })} onEdit={() => onEdit("B")}
+        />
       </div>
 
       <div className="fight-controls">

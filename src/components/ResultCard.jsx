@@ -12,6 +12,7 @@ export default function ResultCard({ result, fighterA, fighterB, onReplay, onRem
     ["Takedowns", `${A.tdLanded}/${A.tdAttempts}`, `${B.tdLanded}/${B.tdAttempts}`],
     ["Sub attempts", A.subAttempts, B.subAttempts],
     ["Knockdowns", A.knockdowns, B.knockdowns],
+    ["Signature moves", `${A.signatureLanded}/${A.signatureAttempts}`, `${B.signatureLanded}/${B.signatureAttempts}`],
     ["Control time", formatControl(A.controlSecs), formatControl(B.controlSecs)],
   ];
 
