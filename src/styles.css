@@ -160,7 +160,10 @@ button:disabled { cursor: not-allowed; opacity: 0.35; }
 .dot-A circle { fill: var(--red); }
 .dot-B circle { fill: var(--blue); }
 .fighter-dot.on-top circle { stroke: var(--gold); stroke-width: 3; }
-.octagon-pos { text-align: center; color: var(--muted); margin-top: 6px; }
+.octagon-pos { text-align: center; color: var(--muted); margin-top: 6px; letter-spacing: 0.08em; }
+.octagon-detail { text-align: center; font-size: 13px; min-height: 2.6em; margin-top: 2px; padding: 0 6px; }
+.clinch-link { stroke: var(--gold); stroke-width: 2; stroke-linecap: round; opacity: 0; transition: opacity 300ms ease; }
+.clinch-link.on { opacity: 0.55; }
 
 .feed {
   list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start;

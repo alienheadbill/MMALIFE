@@ -149,3 +149,67 @@ console.log(`
 Stat sheet across ${checked} world fights (per fighter):`);
 console.table({ "ALL": statRow(all), ...Object.fromEntries(Object.entries(byClass).map(([k, v]) => [k, statRow(v)])) });
 console.table(Object.fromEntries(Object.entries(byStyle).map(([k, v]) => [k, statRow(v)])));
+
+// ---- Clinch phase (task 4.2) -------------------------------------------------
+// Share of fight time spent at range, in the clinch and on the ground, plus
+// how clinches start and end, by style matchup. No fixed targets: real
+// matchups vary a lot. Mainly a check that styles behave like themselves.
+const PHASES = ["standing", "clinch", "ground"];
+const STYLE_GROUP = {
+  "Power Striker": "striker", "Counter Striker": "striker", "Muay Thai": "thai",
+  Wrestler: "wrestler", "Pressure Grinder": "wrestler", "Jiu-Jitsu": "grappler", "All-Rounder": "balanced",
+};
+function clinchSample(fights) {
+  const acc = { n: 0, secs: { standing: 0, clinch: 0, ground: 0 }, entries: 0, refBreaks: 0, clinchTdA: 0, clinchTdL: 0, tdA: 0, kneesL: 0, finishes: 0, clinchFinishes: 0, kd: 0 };
+  for (const r of fights) {
+    acc.n++;
+    let prev = 0; let round = 0;
+    for (const e of r.events) {
+      if (e.round !== round) { round = e.round; prev = 0; }
+      acc.secs[e.positionBefore.type] += e.t - prev;
+      prev = e.t;
+      const last = r.events[e.index + 1]?.round !== e.round;
+      if (last && !e.finish) acc.secs[e.positionAfter.type] += 300 - e.t;
+      if (e.positionAfter.type === "clinch" && e.positionBefore.type !== "clinch") acc.entries++;
+      if (e.type === "referee_break") acc.refBreaks++;
+      if (e.type === "clinch_takedown" || e.type === "clinch_takedown_stuffed" || (e.signature?.category === "clinch_takedown")) {
+        acc.clinchTdA++;
+        if (e.type === "clinch_takedown" || e.landedSignature) acc.clinchTdL++;
+      }
+      if (e.positionBefore.type === "clinch" && e.strikes) acc.kneesL += e.strikes[e.actor].head[0] + e.strikes[e.actor].body[0] + e.strikes[e.actor].leg[0];
+      if (e.finish && r.finish) { acc.finishes++; if (e.positionBefore.type === "clinch" && r.method === "KO/TKO") acc.clinchFinishes++; }
+    }
+    acc.tdA += r.stats.total.A.td.attempted + r.stats.total.B.td.attempted;
+  }
+  const total = acc.secs.standing + acc.secs.clinch + acc.secs.ground;
+  const pc = (x, y) => (y ? `${Math.round((x / y) * 100)}%` : "-");
+  return {
+    fights: acc.n,
+    "range:clinch:ground": PHASES.map((p) => pc(acc.secs[p], total)).join(" : "),
+    "clinch min/fight": (acc.secs.clinch / 60 / acc.n).toFixed(2),
+    "entries/fight": (acc.entries / acc.n).toFixed(2),
+    "ref breaks/fight": (acc.refBreaks / acc.n).toFixed(2),
+    "clinch TD share": pc(acc.clinchTdA, acc.tdA),
+    "clinch TD acc": pc(acc.clinchTdL, acc.clinchTdA),
+    "clinch sig/fight": (acc.kneesL / acc.n).toFixed(1),
+    "KO in clinch": pc(acc.clinchFinishes, acc.finishes),
+  };
+}
+const matchups = {};
+for (const wc of WEIGHT_CLASSES) {
+  const ladder = world.divisions[wc.id];
+  for (let i = 0; i < ladder.length; i++) {
+    for (let j = i + 1; j < Math.min(ladder.length, i + 6); j++) {
+      const a = world.fighters[ladder[i]];
+      const b = world.fighters[ladder[j]];
+      const ga = STYLE_GROUP[a.style];
+      const gb = STYLE_GROUP[b.style];
+      if (!ga || !gb) continue;
+      const key = [ga, gb].sort().join(" v ");
+      (matchups[key] ??= []);
+      for (let k = 0; k < 4; k++) matchups[key].push(simulateFight(a, b, { seed: (i * 7919 + j * 104729 + k * 2654435761) >>> 0, rounds: k === 3 ? 5 : 3 }));
+    }
+  }
+}
+console.log("\nClinch by style matchup:");
+console.table(Object.fromEntries(Object.entries(matchups).sort().map(([k, v]) => [k, clinchSample(v)])));

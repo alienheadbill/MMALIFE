@@ -29,15 +29,19 @@
 
 import { createRng } from "./rng.js";
 import { tallyStats } from "./stats.js";
-import { normalizePlan, signatureGate, signaturePosition, signatureCategory, TECHNIQUE_BY_ID, BOTTOM_GATE_DISCOUNT } from "./moves.js";
+import { STOPPAGE_DAMAGE, STANDING, clamp, other, sign, eff, strikeRating, chinFactor, topGame, bottomGame } from "./core.js";
+import {
+  clinchProfile, clinchEntryChance, clinchEntry, stuffedTakedownPosition, defensiveTieUp, clinchExchange, clinchAllows,
+  resolveClinchSignature, strikeOptions, clinchTargetMix, clinchAccuracy, clinchTargetOf,
+} from "./clinch.js";
+import { normalizePlan, signatureGate, signaturePosition, signatureCategory, TECHNIQUE_BY_ID, BOTTOM_GATE_DISCOUNT, CLINCH_CONTROL_GATE_DISCOUNT } from "./moves.js";
 
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 4;
 export const ATTR_KEYS = ["STRIKING", "GRAPPLING", "WRESTLING", "CARDIO", "POWER", "CHIN", "SPEED", "IQ"];
 export const ROUND_SECONDS = 300;
 export const EXCHANGES_PER_ROUND = 8;
 
 const MAX_FATIGUE = 0.6;
-const STOPPAGE_DAMAGE = 100;
 
 const STAND_STRIKES = ["jab-cross", "left hook", "right hand", "leg kick", "body kick", "uppercut", "elbow", "knee"];
 const KO_STRIKES = ["right hand", "left hook", "head kick", "uppercut", "knee", "elbow"];
@@ -45,11 +49,6 @@ const GNP_STRIKES = ["elbows", "hammerfists", "short punches"];
 const TOP_SUBS = ["rear-naked choke", "arm-triangle choke", "kimura", "armbar", "d'arce choke"];
 const BOTTOM_SUBS = ["guillotine", "triangle choke", "armbar"];
 
-const STANDING = Object.freeze({ type: "standing", top: null });
-
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const other = (side) => (side === "A" ? "B" : "A");
-const sign = (side) => (side === "A" ? 1 : -1);
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
@@ -67,28 +66,6 @@ function makeCorner(fighter) {
   };
 }
 
-// Effective rating: fatigue and accumulated damage both sap output.
-function eff(c, key) {
-  return c.attrs[key] * (1 - c.fatigue * 0.5) * (1 - Math.min(c.damage, 70) / 220);
-}
-
-function strikeRating(c) {
-  return eff(c, "STRIKING") * 0.55 + eff(c, "SPEED") * 0.3 + eff(c, "IQ") * 0.15;
-}
-
-// How much of an incoming shot actually lands. CHIN 90 -> ~0.76, CHIN 60 -> ~0.99.
-function chinFactor(c) {
-  return 1.45 - c.attrs.CHIN / 130;
-}
-
-function topGame(c) {
-  return eff(c, "WRESTLING") * 0.6 + eff(c, "GRAPPLING") * 0.4;
-}
-
-function bottomGame(c) {
-  return eff(c, "WRESTLING") * 0.5 + eff(c, "GRAPPLING") * 0.5;
-}
-
 function shootChance(att, def) {
   return clamp(
     0.08 + (att.attrs.WRESTLING - def.attrs.WRESTLING) / 200 + (att.attrs.GRAPPLING - def.attrs.GRAPPLING) / 500 + att.plan.where * 0.1,
@@ -100,13 +77,18 @@ function shootChance(att, def) {
 // Each returns an outcome; the main loop does the shared bookkeeping
 // (fatigue, points, momentum, the event record).
 
-function standingExchange(C, momentum, rng) {
+// At range: a shot at a takedown, an attempt to tie up, or a striking exchange.
+function standingExchange(C, momentum, rng, prof) {
   const sA = shootChance(C.A, C.B);
   const sB = shootChance(C.B, C.A);
+  const cA = clinchEntryChance(C, "A", momentum, prof);
+  const cB = clinchEntryChance(C, "B", momentum, prof);
   const r = rng.next();
   if (r < sA) return takedownAttempt("A", C, momentum, rng);
   if (r < sA + sB) return takedownAttempt("B", C, momentum, rng);
-  return strikeExchange(C, momentum, rng);
+  if (r < sA + sB + cA) return clinchEntry("A", C, momentum, rng, prof);
+  if (r < sA + sB + cA + cB) return clinchEntry("B", C, momentum, rng, prof);
+  return strikeExchange(C, momentum, rng, prof);
 }
 
 function takedownAttempt(side, C, momentum, rng) {
@@ -125,11 +107,11 @@ function takedownAttempt(side, C, momentum, rng) {
     type: "takedown_stuffed", actor: side, target: def,
     points: { [def]: 0.75 },
     exertion: { [side]: 1.8, [def]: 1.2 },
-    position: STANDING,
+    position: stuffedTakedownPosition(side, rng),
   };
 }
 
-function strikeExchange(C, momentum, rng) {
+function strikeExchange(C, momentum, rng, prof) {
   const paceEdge = (C.A.plan.pace - C.B.plan.pace) * 0.03;
   const pA = clamp(0.5 + (strikeRating(C.A) - strikeRating(C.B)) / 90 + momentum * 0.1 + paceEdge, 0.2, 0.8);
   const w = rng.chance(pA) ? "A" : "B";
@@ -162,8 +144,15 @@ function strikeExchange(C, momentum, rng) {
   }
   if (!finish && L.damage >= STOPPAGE_DAMAGE) finish = { method: "KO/TKO", by: w, technique: "strikes" };
 
+  // Rocked but still on their feet: the hurt fighter may tie up to survive.
+  let tieUp = false;
+  if (big && !finish && position.type === "standing") {
+    const clinch = defensiveTieUp(l, C, rng, prof);
+    if (clinch) { position = clinch; tieUp = true; }
+  }
+
   return {
-    type, actor: w, target: l, technique, damage, landed, finish, position,
+    type, actor: w, target: l, technique, damage, landed, finish, position, tieUp,
     points: { [w]: damage / 2.5 + 1 + (type === "knockdown" ? 4 : 0) },
     exertion: { A: 1, B: 1 },
   };
@@ -248,9 +237,19 @@ function failedSubPosition(side, fromBottom, rng) {
 // eligible move, which is what keeps signature-less fights identical to v1.
 function eligibleSignatures(C, side, position, momentum) {
   const own = momentum * sign(side);
-  const role = position.type === "standing" ? "standing" : position.top === side ? "top" : "bottom";
-  const discount = role === "bottom" ? BOTTOM_GATE_DISCOUNT : 0;
-  return C[side].signatures.filter((s) => signaturePosition(s) === role && signatureGate(s) - discount <= own);
+  const role = signatureRole(position, side);
+  const discount = role === "bottom" ? BOTTOM_GATE_DISCOUNT
+    : role === "clinch" && position.control === side ? CLINCH_CONTROL_GATE_DISCOUNT : 0;
+  return C[side].signatures.filter((s) => signaturePosition(s) === role && signatureGate(s) - discount <= own
+    // In the clinch, the grip has to allow the technique: a knee from the
+    // Thai clinch needs a collar tie, a mat return needs the back.
+    && (role !== "clinch" || clinchAllows(position, side, s.technique)));
+}
+
+export function signatureRole(position, side) {
+  if (position.type === "standing") return "standing";
+  if (position.type === "clinch") return "clinch";
+  return position.top === side ? "top" : "bottom";
 }
 
 function maybeSignature(C, position, momentum, rng) {
@@ -270,12 +269,12 @@ function maybeSignature(C, position, momentum, rng) {
       roll -= m.power + m.speed;
       if (roll < 0) { sig = m; break; }
     }
-    return resolveSignature(side, sig, C, rng);
+    return resolveSignature(side, sig, C, rng, position, momentum);
   }
   return null;
 }
 
-function resolveSignature(side, sig, C, rng) {
+function resolveSignature(side, sig, C, rng, position, momentum) {
   const def = other(side);
   const A = C[side];
   const D = C[def];
@@ -291,6 +290,10 @@ function resolveSignature(side, sig, C, rng) {
     return { ...base, landedSignature: true, ...extra };
   };
   const missed = (extra) => ({ ...base, landedSignature: false, ...extra });
+
+  if (category === "clinch_strike" || category === "clinch_takedown") {
+    return resolveClinchSignature(side, sig, category, position, C, momentum, rng, (landed, extra) => (landed ? landedSig(extra) : missed(extra)));
+  }
 
   if (category === "strike") {
     const p = clamp(0.2 + sig.speed * 0.06 + (strikeRating(A) - strikeRating(D)) / 80, 0.1, 0.75);
@@ -322,7 +325,7 @@ function resolveSignature(side, sig, C, rng) {
   if (category === "takedown") {
     const p = clamp(0.36 + sig.speed * 0.07 + (eff(A, "WRESTLING") - eff(D, "WRESTLING")) / 90, 0.12, 0.85);
     if (!rng.chance(p)) {
-      return missed({ damage: 0, points: { [def]: 2 }, exertion: { [side]: 2, [def]: 1.2 }, position: STANDING });
+      return missed({ damage: 0, points: { [def]: 2 }, exertion: { [side]: 2, [def]: 1.2 }, position: stuffedTakedownPosition(side, rng) });
     }
     const damage = (1.5 + sig.power * 1.6) * chinFactor(D);
     D.damage += damage;
@@ -478,19 +481,52 @@ function addGroundStrikes(lines, top, bottom, n, C, rng) {
   }
 }
 
+// Clinch strikes: the significant ones (knees, elbows, punches thrown with
+// power) at the targets the grip allows, plus short, light punches from any
+// free hand, which count only toward total strikes.
+function addClinchStrikes(lines, pos, w, landed, technique, C, rng) {
+  for (const s of [w, other(w)]) {
+    const options = strikeOptions(pos, s);
+    if (options.length === 0) continue;
+    const mix = clinchTargetMix(options);
+    const won = s === w;
+    addLandedSpread(lines[s], landed[s] ?? 0, mix, clinchAccuracy(C[s], C[other(s)], won), rng, won ? clinchTargetOf(technique) : null);
+    if (options.includes("short punches") || options.includes("short uppercut")) {
+      const light = roundRandom(rng, rng.range(0.5, 3) * volume(C[s]));
+      lines[s].other[0] += light;
+      lines[s].other[1] += light + roundRandom(rng, light * 0.3);
+    } else if (!landed[s]) {
+      addMisses(lines[s], roundRandom(rng, rng.range(0, 1.5)), mix, rng);
+    }
+  }
+}
+
 // Returns { A, B } strike lines (each target as [landed, attempted]), or
 // null for exchanges with no striking.
-function strikeDetail(o, C, rng) {
+function strikeDetail(o, positionBefore, C, rng) {
   const category = o.signature?.category;
-  const striking = o.type === "strikes" || o.type === "big_shot" || o.type === "knockdown"
-    || o.type === "ground_strikes" || category === "strike" || category === "ground_strike";
+  const striking = o.type === "strikes" || o.type === "big_shot" || o.type === "knockdown" || o.type === "ground_strikes"
+    || o.type === "clinch_strikes" || (o.landed && (o.type === "clinch_entry_stuffed" || o.type === "clinch_break"))
+    || category === "strike" || category === "ground_strike" || category === "clinch_strike";
   if (!striking) return null;
 
   const lines = { A: emptyStrikes(), B: emptyStrikes() };
   const side = o.actor;
   const def = o.target;
 
-  if (o.type === "ground_strikes" || (category === "ground_strike" && o.landedSignature)) {
+  if (o.type === "clinch_break") {
+    // One parting shot as the fighters come apart.
+    const s = o.strikeWinner;
+    const t = clinchTargetOf(o.technique);
+    lines[s][t][0]++;
+    lines[s][t][1]++;
+  } else if (category === "clinch_strike") {
+    lines[side].head[1]++;
+    if (o.landedSignature) lines[side].head[0]++;
+    addClinchStrikes(lines, positionBefore, side, { [side]: 0, [def]: 0 }, null, C, rng);
+  } else if (positionBefore.type === "clinch") {
+    addClinchStrikes(lines, positionBefore, side, o.landed, o.technique, C, rng);
+  } else if (o.type === "ground_strikes" || (category === "ground_strike" && o.landedSignature)) {
     addGroundStrikes(lines, side, def, o.landed[side], C, rng);
   } else if (category === "ground_strike") {
     // The ground strikes signature that didn't land: the bottom fighter got up.
@@ -508,12 +544,14 @@ function strikeDetail(o, C, rng) {
       lines[def].head[1]++;
     }
   } else {
-    // A standing exchange: the winner (actor) and the loser both throw.
-    for (const s of [side, def]) {
-      const n = o.landed[s];
-      const won = s === side;
+    // A standing exchange: the winner and the loser both throw. (When a
+    // clinch entry is intercepted, the winner is the defender.)
+    const w = o.strikeWinner ?? side;
+    for (const s of [w, other(w)]) {
+      const n = o.landed[s] ?? 0;
+      const won = s === w;
       addLandedSpread(lines[s], n, standingMix(C[s]), standingAccuracy(C[s], C[other(s)], won), rng, won ? targetOf(o.technique) : null);
-      if (n === 0) addMisses(lines[s], roundRandom(rng, 1.6 * volume(C[s])), standingMix(C[s]), rng);
+      if (n === 0) addMisses(lines[s], roundRandom(rng, (won ? 1.6 : 1) * volume(C[s])), standingMix(C[s]), rng);
     }
   }
   return lines;
@@ -560,6 +598,7 @@ export function simulateFight(fighterA, fighterB, options = {}) {
   // never shifts the draws that decide the fight. See strikeDetail().
   const detailRng = createRng((seed ^ DETAIL_SALT) >>> 0);
   const C = { A: makeCorner(fighterA), B: makeCorner(fighterB) };
+  const prof = { A: clinchProfile(C.A), B: clinchProfile(C.B) };
 
   let momentum = 0;
   let leader = null;
@@ -568,6 +607,7 @@ export function simulateFight(fighterA, fighterB, options = {}) {
   const rounds = [];
 
   for (let round = 1; round <= totalRounds && !finish; round++) {
+    // Every round starts apart in the center: no grip or position survives the horn.
     let position = STANDING;
     const points = { A: 0, B: 0 };
 
@@ -577,12 +617,12 @@ export function simulateFight(fighterA, fighterB, options = {}) {
       let o = maybeSignature(C, position, momentum, rng);
       if (o) momentum -= sign(o.actor) * o.spend;
       else {
-        o = position.type === "standing"
-          ? standingExchange(C, momentum, rng)
-          : groundExchange(C, position.top, momentum, rng);
+        if (position.type === "standing") o = standingExchange(C, momentum, rng, prof);
+        else if (position.type === "clinch") o = clinchExchange(C, position, momentum, rng, prof);
+        else o = groundExchange(C, position.top, momentum, rng);
       }
 
-      const strikes = strikeDetail(o, C, detailRng);
+      const strikes = strikeDetail(o, positionBefore, C, detailRng);
 
       for (const side of ["A", "B"]) {
         const c = C[side];
@@ -610,6 +650,7 @@ export function simulateFight(fighterA, fighterB, options = {}) {
         damage: o.damage != null ? r1(o.damage) : 0,
         landed: o.landed ?? null,
         strikes,
+        detail: o.detail ?? (o.tieUp ? { tieUp: true } : null),
         positionBefore, positionAfter: position,
         momentum: r3(momentum), flipped,
         finish: !!o.finish,
