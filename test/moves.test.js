@@ -105,13 +105,13 @@ test("game plan sliders push the fight the way they say", () => {
   const avg = (fn, fa, fb, n = 500) => seeds(n, 21).reduce((s, seed) => s + fn(simulateFight(fa, fb, { seed })), 0) / n;
   const opp = flat("opp", 75);
 
-  const tds = (r) => r.stats.A.tdAttempts;
+  const tds = (r) => r.stats.total.A.td.attempted;
   assert.ok(
     avg(tds, flat("a", 75, { plan: { ...NEUTRAL, where: 100 } }), opp) > avg(tds, flat("a", 75, { plan: { ...NEUTRAL, where: 0 } }), opp) + 1,
     "where=100 should shoot far more than where=0",
   );
 
-  const kds = (r) => r.stats.A.knockdowns + r.stats.B.knockdowns;
+  const kds = (r) => r.stats.total.A.knockdowns + r.stats.total.B.knockdowns;
   assert.ok(
     avg(kds, flat("a", 75, { plan: { ...NEUTRAL, risk: 100 } }), opp) > avg(kds, flat("a", 75, { plan: { ...NEUTRAL, risk: 0 } }), opp) * 1.2,
     "risk=100 should produce more knockdowns (both ways)",

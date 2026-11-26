@@ -26,6 +26,7 @@ npm run calibrate  # aggregate outcome report for tuning the engine
 | `src/engine/fight.js` | The fight engine. Pure and seeded: `simulateFight(a, b, { seed, rounds })` returns the same result every time for the same inputs. No React, no `Math.random`. |
 | `src/engine/moves.js` | Signature-move techniques, game plans, momentum gates, and loadout validation. |
 | `src/engine/rng.js` | Seeded RNG (mulberry32) and fight codes, which are the seed in base 36. |
+| `src/engine/stats.js` | The broadcast stat sheet (significant/total strikes by target, takedowns, control time, knockdowns, sub attempts), per round and in total. It's tallied from the fight's events, and the live viewer uses the same function. |
 | `src/engine/commentary.js` | Play-by-play text. Reads finished events and never feeds back into the engine. |
 | `src/ui/playback.js` | Turns a finished result into a timed playback script. |
 | `src/world/` | Weight classes, the seeded world generator (240 fictional fighters), rankings, and career logic. All pure and tested. |
@@ -58,6 +59,16 @@ Roster round-robin calibration with default loadouts: about 58% of fights end in
 - **Weight classes have real tendencies:** heavyweights hit harder and gas sooner, flyweights are faster with deeper tanks. Those tendencies show up in the fighters' attributes, and heavier divisions finish more fights (tested).
 - **Rankings:** beat someone above you and you take their spot. The belt changes hands only in a title fight.
 - **Career integrity:** a career fight is recorded and saved before the replay starts, so refreshing can't re-roll a loss.
+
+### Fight stats
+
+Every fight has a broadcast-style stat sheet, in the live viewer's **Stats** tab and on the result card, for the full fight or any single round. Every number is counted from the fight's own events (`tallyStats`). The live sheet only counts exchanges you've already watched, and when the fight ends it matches the result card exactly.
+
+- The engine decides each exchange's landed significant strikes, takedowns, knockdowns, submission attempts and positions.
+- Attempts, head/body/leg targets and non-significant ground strikes are filled in per exchange from the fighters' striking against defense, fatigue, pace, risk and signature techniques. They use a separate seeded stream, so they never change a fight's outcome.
+- Until the clinch phase arrives (roadmap 4.2), every standing strike is a distance strike, so non-significant strikes only come from the ground.
+- Control time is time on top on the ground.
+- `npm run calibrate` prints the stat bands by weight class and style.
 
 ### Fight model
 
