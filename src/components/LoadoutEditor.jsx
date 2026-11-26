@@ -3,7 +3,6 @@ import {
   BASE_TECHNIQUES, CATEGORIES, TECHNIQUE_BY_ID, SIGNATURE_BUDGET, STAT_MIN, STAT_MAX,
   budgetUsed, signatureGate, validateLoadout, BOTTOM_GATE_DISCOUNT,
 } from "../engine/moves.js";
-import { FIGHTER_BY_ID } from "../data/fighters.js";
 import { cloneLoadout, sentenceCase } from "../ui/loadouts.js";
 
 const SLIDERS = [
@@ -14,7 +13,9 @@ const SLIDERS = [
 
 const POSITION_LABEL = { standing: "Standing", top: "On top", bottom: "Off the back" };
 
-export default function LoadoutEditor({ fighter, side, onSave, onReset, onCancel, isCustom }) {
+// `defaults` is the loadout "Restore defaults" goes back to (the roster
+// default for a CPU fighter, or the last saved loadout for your own fighter).
+export default function LoadoutEditor({ fighter, side = "A", defaults, onSave, onReset, onCancel, isCustom, saveLabel = "Save loadout" }) {
   const [draft, setDraft] = useState(() => cloneLoadout(fighter));
   const errors = useMemo(() => validateLoadout(draft), [draft]);
   const used = budgetUsed(draft.signatures);
@@ -35,9 +36,9 @@ export default function LoadoutEditor({ fighter, side, onSave, onReset, onCancel
         <div>
           <div className="corner-label mono">LOADOUT</div>
           <h2 className="corner-name">{fighter.name}</h2>
-          <div className="corner-sub">“{fighter.nickname}” · {fighter.style}</div>
+          <div className="corner-sub">{fighter.nickname ? `“${fighter.nickname}” · ` : ""}{fighter.style}</div>
         </div>
-        <button className="link-btn" onClick={onCancel}>Back</button>
+        {onCancel && <button className="link-btn" onClick={onCancel}>Back</button>}
       </div>
 
       <section className="editor-section">
@@ -120,8 +121,8 @@ export default function LoadoutEditor({ fighter, side, onSave, onReset, onCancel
       )}
 
       <div className="editor-actions">
-        <button className="btn-fight" disabled={errors.length > 0} onClick={() => onSave(draft)}>Save loadout</button>
-        <button onClick={() => setDraft(cloneLoadout(FIGHTER_BY_ID[fighter.id]))}>Restore defaults</button>
+        <button className="btn-fight" disabled={errors.length > 0} onClick={() => onSave(draft)}>{saveLabel}</button>
+        {defaults && <button onClick={() => setDraft(cloneLoadout(defaults))}>Restore defaults</button>}
         {isCustom && <button onClick={onReset}>Reset and close</button>}
       </div>
     </div>

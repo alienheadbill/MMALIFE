@@ -3,7 +3,9 @@ import { describeResult } from "../engine/commentary.js";
 import { encodeSeed } from "../engine/rng.js";
 import { formatControl } from "../ui/playback.js";
 
-export default function ResultCard({ result, fighterA, fighterB, onReplay, onRematch, onNewMatchup }) {
+// Exhibition passes onRematch/onNewMatchup; career passes onContinue instead
+// (a career fight is already recorded, so there is no rematch button).
+export default function ResultCard({ result, fighterA, fighterB, onReplay, onRematch, onNewMatchup, onContinue, note }) {
   const names = { A: fighterA.name, B: fighterB.name };
   const winner = result.winner;
   const { A, B } = result.stats;
@@ -21,6 +23,7 @@ export default function ResultCard({ result, fighterA, fighterB, onReplay, onRem
       <div className="result-eyebrow mono">{result.method === "Draw" ? "DRAW" : "WINNER"}</div>
       <h1 className="result-name">{winner ? names[winner] : `${fighterA.name} vs ${fighterB.name}`}</h1>
       <p className="result-line">{describeResult(result, names)}</p>
+      {note && <p className="result-note">{note}</p>}
 
       {result.scorecards && (
         <div className="scorecards">
@@ -51,9 +54,10 @@ export default function ResultCard({ result, fighterA, fighterB, onReplay, onRem
       </div>
 
       <div className="result-actions">
-        <button className="btn-fight" onClick={onRematch}>Rematch</button>
+        {onContinue && <button className="btn-fight" onClick={onContinue}>Back to camp</button>}
+        {onRematch && <button className="btn-fight" onClick={onRematch}>Rematch</button>}
         <button onClick={onReplay}>Watch again</button>
-        <button onClick={onNewMatchup}>New matchup</button>
+        {onNewMatchup && <button onClick={onNewMatchup}>New matchup</button>}
       </div>
       <div className="fight-code mono">
         FIGHT CODE <b>{encodeSeed(result.seed)}</b> · same code, fighters and rounds = same fight
