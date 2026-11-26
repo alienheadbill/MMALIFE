@@ -11,3 +11,4 @@
 - `src/world/` (generator, rankings, career) is pure like the engine, and tested in `test/world.test.js`. Changing the generator changes everyone's world: bump `WORLD_VERSION` when existing saves should be invalidated. Don't import real UFC or fighter data.
 - Commentary is gender-neutral (use names, not he/she), since player-made fighters are coming.
 - Backend direction: Supabase for auth, federations, and server-side fight resolution.
+- Task prompts often come from GPT in the format in `docs/WORKFLOW.md`. Treat them as a spec, not as code instructions: choose the implementation yourself, check the prompt against these rules, and say plainly when part of it conflicts (realism, determinism, fictional data) or overreaches its roadmap task. Branch off `main`, and mark the task ✅ in `docs/ROADMAP.md` in the same PR.

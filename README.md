@@ -65,11 +65,7 @@ A fight is made of rounds, and each round has 8 exchanges. An exchange is a stri
 
 The math started from cagelab's round-based sim (output by phase, POWER against CHIN for damage, fatigue driven by CARDIO), rebuilt at exchange granularity. Current calibration for evenly matched 3-rounders: about 40% finishes, KO:sub about 70:30, under 1% draws.
 
-## Roadmap
+## Roadmap and workflow
 
-1. ~~Baseline sim you watch, with live viewer and tests~~
-2. ~~Game plans and 4 signature moves per fighter, unlocked and spent through momentum~~ (this)
-3. ~~Weight classes, divisions, create-a-fighter, career vs CPU~~ (this)
-4. Online async challenges on Supabase, with fights resolved server-side from a seed ([plan](docs/ONLINE.md))
-5. Realism pass: a clinch phase and real ground positions (guard, half guard, side control, mount, back), plus Fight of the Night and Performance of the Night bonuses
-6. Player-run promotions (federations)
+- [docs/ROADMAP.md](docs/ROADMAP.md): milestones and tasks, each one sized to a single PR.
+- [docs/WORKFLOW.md](docs/WORKFLOW.md): how tasks are planned with GPT and built with Claude Code, including the GPT brief and the task prompt format.
