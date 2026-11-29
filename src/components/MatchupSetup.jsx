@@ -1,57 +1,52 @@
 import React, { useMemo, useState } from "react";
-import { FIGHTERS, FIGHTER_BY_ID, ATTR_LABELS, overall } from "../data/fighters.js";
-import { estimateOdds, ATTR_KEYS } from "../engine/fight.js";
+import { estimateOdds } from "../engine/fight.js";
 import { decodeSeed } from "../engine/rng.js";
+import { WEIGHT_CLASSES, rankLabel } from "../world/weightClasses.js";
+import FighterProfile from "./FighterProfile.jsx";
 
-function CornerPicker({ side, value, otherValue, onPick }) {
-  const fighter = FIGHTER_BY_ID[value];
+// Exhibition: any fighter vs any fighter, picked by division. Doesn't touch
+// the career. Cross-division fights are allowed (superfights), like real
+// promotions occasionally book.
+function CornerPicker({ side, world, fighter, otherId, isCustom, onPick, onEdit }) {
+  const [wc, setWc] = useState(fighter.weightClass);
+  const ladder = world.divisions[wc];
   return (
-    <section className={`corner corner-${side}`}>
+    <div className={`corner-pick corner-${side}`}>
       <div className="corner-label mono">{side === "A" ? "RED CORNER" : "BLUE CORNER"}</div>
-      <div className="corner-name">{fighter.name}</div>
-      <div className="corner-sub">
-        “{fighter.nickname}” · {fighter.style} · <b>{overall(fighter)}</b> OVR
+      <div className="pick-row">
+        <select value={wc} onChange={(e) => { setWc(e.target.value); onPick(world.divisions[e.target.value][0]); }} aria-label={`${side === "A" ? "Red" : "Blue"} corner weight class`}>
+          {WEIGHT_CLASSES.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+        <select value={fighter.id} onChange={(e) => onPick(e.target.value)} aria-label={`${side === "A" ? "Red" : "Blue"} corner fighter`}>
+          {ladder.map((id, i) => (
+            <option key={id} value={id} disabled={id === otherId}>{rankLabel(i)} · {world.fighters[id].name}</option>
+          ))}
+        </select>
       </div>
-
-      <div className="attr-list">
-        {ATTR_KEYS.map((k) => (
-          <div className="attr-row" key={k}>
-            <span className="attr-name">{ATTR_LABELS[k]}</span>
-            <span className="attr-bar"><span style={{ width: `${fighter.attrs[k]}%` }} /></span>
-            <span className="attr-val mono">{fighter.attrs[k]}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="roster">
-        {FIGHTERS.map((f) => (
-          <button
-            key={f.id}
-            className={`roster-chip ${f.id === value ? "selected" : ""}`}
-            disabled={f.id === otherValue}
-            onClick={() => onPick(f.id)}
-          >
-            <span>{f.name.split(" ").at(-1)}</span>
-            <small>{f.style}</small>
-          </button>
-        ))}
-      </div>
-    </section>
+      <FighterProfile fighter={fighter} side={side} rankText={rankLabel(world.divisions[fighter.weightClass].indexOf(fighter.id))}>
+        <div className="section-row profile-foot">
+          <span className="mono section-title">{isCustom ? "CUSTOM LOADOUT" : "DEFAULT LOADOUT"}</span>
+          <button className="link-btn" onClick={onEdit}>Edit loadout</button>
+        </div>
+      </FighterProfile>
+    </div>
   );
 }
 
-export default function MatchupSetup({ matchup, onChange, onFight }) {
+export default function MatchupSetup({ world, matchup, fighterA, fighterB, customIds, onChange, onEdit, onFight }) {
   const [code, setCode] = useState("");
-  const a = FIGHTER_BY_ID[matchup.a];
-  const b = FIGHTER_BY_ID[matchup.b];
-  const odds = useMemo(() => estimateOdds(a, b, { rounds: matchup.rounds, samples: 400 }), [a, b, matchup.rounds]);
+  const oddsKey = JSON.stringify([fighterA, fighterB, matchup.rounds]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const odds = useMemo(() => estimateOdds(fighterA, fighterB, { rounds: matchup.rounds, samples: 400 }), [oddsKey]);
   const codeSeed = code.trim() ? decodeSeed(code) : null;
   const codeInvalid = code.trim() !== "" && codeSeed === null;
+  const superfight = fighterA.weightClass !== fighterB.weightClass;
 
   return (
     <div className="setup">
       <div className="corners">
-        <CornerPicker side="A" value={matchup.a} otherValue={matchup.b} onPick={(id) => onChange({ ...matchup, a: id })} />
+        <CornerPicker side="A" world={world} fighter={fighterA} otherId={matchup.b} isCustom={customIds.includes(matchup.a)}
+          onPick={(id) => onChange({ ...matchup, a: id })} onEdit={() => onEdit("A")} />
         <div className="versus">
           <div className="versus-mark">VS</div>
           <div className="odds">
@@ -65,9 +60,11 @@ export default function MatchupSetup({ matchup, onChange, onFight }) {
               <span className="blue" style={{ width: `${odds.B * 100}%` }} />
             </div>
             <div className="odds-note">{Math.round(odds.finishRate * 100)}% chance it doesn't go the distance</div>
+            {superfight && <div className="odds-note mono superfight">SUPERFIGHT · DIFFERENT DIVISIONS</div>}
           </div>
         </div>
-        <CornerPicker side="B" value={matchup.b} otherValue={matchup.a} onPick={(id) => onChange({ ...matchup, b: id })} />
+        <CornerPicker side="B" world={world} fighter={fighterB} otherId={matchup.a} isCustom={customIds.includes(matchup.b)}
+          onPick={(id) => onChange({ ...matchup, b: id })} onEdit={() => onEdit("B")} />
       </div>
 
       <div className="fight-controls">

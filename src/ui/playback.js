@@ -26,7 +26,8 @@ export function stepDurationMs(step) {
   if (step.kind === "final") return 0;
   const e = step.event;
   if (e.finish) return 2800;
-  if (e.type === "knockdown") return 1900;
+  if (e.type === "knockdown" || e.knockdown) return 1900;
+  if (e.type === "signature") return 1700;
   if (e.type === "big_shot") return 1400;
   if (e.type === "submission" || e.type === "sub_defended") return 1300;
   if (e.type === "takedown") return 1100;
