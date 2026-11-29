@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { simulateFight, estimateOdds } from "../src/engine/fight.js";
+import { simulateFight, estimateOdds, signatureRole } from "../src/engine/fight.js";
 import {
   validateLoadout, signatureGate, signaturePosition, budgetUsed,
-  SIGNATURE_BUDGET, SIGNATURE_SLOTS, BASE_TECHNIQUES, CATEGORIES, BOTTOM_GATE_DISCOUNT, TECHNIQUE_BY_ID,
+  SIGNATURE_BUDGET, SIGNATURE_SLOTS, BASE_TECHNIQUES, CATEGORIES, BOTTOM_GATE_DISCOUNT, CLINCH_CONTROL_GATE_DISCOUNT, TECHNIQUE_BY_ID,
 } from "../src/engine/moves.js";
 import { describeEvent } from "../src/engine/commentary.js";
 import { FIGHTERS, FIGHTER_BY_ID } from "../src/data/fighters.js";
@@ -91,9 +91,9 @@ test("signatures only fire with enough momentum and from the right position", ()
         assert.equal(e.signature.name, TECHNIQUE_BY_ID[sig.technique].name, "signatures are always shown by their real technique name");
 
         const pos = e.positionBefore;
-        const role = pos.type === "standing" ? "standing" : pos.top === e.actor ? "top" : "bottom";
+        const role = signatureRole(pos, e.actor);
         assert.equal(signaturePosition(sig), role, `${sig.technique} used from ${role}`);
-        const discount = role === "bottom" ? BOTTOM_GATE_DISCOUNT : 0;
+        const discount = role === "bottom" ? BOTTOM_GATE_DISCOUNT : role === "clinch" && pos.control === e.actor ? CLINCH_CONTROL_GATE_DISCOUNT : 0;
         assert.ok(own >= signatureGate(sig) - discount - 0.002, `${sig.technique} fired at momentum ${own}`);
       });
     }

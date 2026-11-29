@@ -31,7 +31,11 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
   const ev = latestEventAt(steps, index);
   const momentum = ev ? ev.momentum : 0;
   const snap = ev ? ev.snapshot : { A: { damage: 0, fatigue: 0 }, B: { damage: 0, fatigue: 0 } };
-  const position = ev ? ev.positionAfter : { type: "standing", top: null };
+  // Between rounds everyone is back in their corner: no clinch or ground
+  // position carries over the horn.
+  const betweenRounds = step.kind === "round_start" || step.kind === "round_end";
+  const position = ev && !betweenRounds ? ev.positionAfter : { type: "standing", top: null };
+  const anchor = clinchAnchor(result.events, ev);
   const round = step.kind === "final" ? (result.finish?.round ?? result.totalRounds) : step.round;
   const clock = step.kind === "round_start" ? "0:00" : step.kind === "round_end" ? "5:00" : ev?.clock ?? "0:00";
   const fx = step.kind === "event" ? effectFor(step.event) : "";
@@ -92,7 +96,7 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
       </div>
 
       <div className="live-body">
-        <Octagon position={position} fx={fx} />
+        <Octagon position={position} fx={fx} names={names} anchor={anchor} />
         <div className="live-side">
           <div className="segmented small live-tabs" role="group" aria-label="Show">
             <button className={tab === "feed" ? "on" : ""} aria-pressed={tab === "feed"} onClick={() => setTab("feed")}>Play-by-play</button>
@@ -143,7 +147,19 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
   );
 }
 
-const MISSED_LABEL = { strike: "COUNTERED", takedown: "STUFFED", ground_strike: "ESCAPED", top_sub: "ESCAPED", bottom_sub: "ESCAPED" };
+const MISSED_LABEL = {
+  strike: "COUNTERED", takedown: "STUFFED", clinch_strike: "BLOCKED", clinch_takedown: "DEFENDED",
+  ground_strike: "ESCAPED", top_sub: "ESCAPED", bottom_sub: "ESCAPED",
+};
+
+// The index of the exchange where the current clinch began, so the octagon
+// keeps a clinch in one spot on the cage for as long as it lasts.
+function clinchAnchor(events, ev) {
+  if (!ev || ev.positionAfter.type !== "clinch") return 0;
+  let i = ev.index;
+  while (i > 0 && events[i - 1].round === ev.round && events[i - 1].positionAfter.type === "clinch") i--;
+  return i;
+}
 
 function signatureOutcome(e) {
   if (e.finish) return e.signature.category.endsWith("_sub") ? "TAP!" : "FINISH!";

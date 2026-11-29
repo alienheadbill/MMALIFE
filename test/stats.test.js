@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { simulateFight, ROUND_SECONDS } from "../src/engine/fight.js";
 import { tallyStats, accuracy } from "../src/engine/stats.js";
+import { controllerOf } from "../src/engine/clinch.js";
 import { buildTimeline, statsProgressAt } from "../src/ui/playback.js";
 import { generateWorld } from "../src/world/generate.js";
 import { WEIGHT_CLASSES } from "../src/world/weightClasses.js";
@@ -77,9 +78,11 @@ test("stats are counted from what actually happened in the fight", () => {
       assert.equal(t.sig.landed, landed);
       assert.equal(t.knockdowns, count(side, (e) => e.type === "knockdown" || e.knockdown));
       // A landed takedown always ends with the attacker on top.
-      assert.equal(t.td.landed, count(side, (e) => e.type === "takedown" || (e.signature?.category === "takedown" && e.landedSignature)));
+      const tdSig = (e) => (e.signature?.category === "takedown" || e.signature?.category === "clinch_takedown") && e.landedSignature;
+      const tdLanded = (e) => e.type === "takedown" || e.type === "clinch_takedown" || tdSig(e);
+      assert.equal(t.td.landed, count(side, tdLanded));
       for (const e of r.events) {
-        if (e.actor === side && e.type === "takedown") assert.deepEqual(e.positionAfter, { type: "ground", top: side });
+        if (e.actor === side && tdLanded(e)) assert.deepEqual(e.positionAfter, { type: "ground", top: side });
       }
     }
     // Nothing accumulates after the finish.
@@ -87,17 +90,19 @@ test("stats are counted from what actually happened in the fight", () => {
   }
 });
 
-test("control time only goes to the fighter on top, and stops at the finish", () => {
+test("control time only goes to the fighter in control, and stops at the finish", () => {
   for (const r of sampleFights(15)) {
     const expected = { A: 0, B: 0 };
     let prev = 0;
     let round = 0;
     for (const e of r.events) {
       if (e.round !== round) { round = e.round; prev = 0; }
-      if (e.positionBefore.type === "ground") expected[e.positionBefore.top] += e.t - prev;
+      const before = controllerOf(e.positionBefore);
+      if (before) expected[before] += e.t - prev;
       prev = e.t;
       const last = r.events[e.index + 1]?.round !== e.round;
-      if (last && !e.finish && e.positionAfter.type === "ground") expected[e.positionAfter.top] += ROUND_SECONDS - e.t;
+      const after = controllerOf(e.positionAfter);
+      if (last && !e.finish && after) expected[after] += ROUND_SECONDS - e.t;
     }
     assert.equal(r.stats.total.A.controlSecs, expected.A);
     assert.equal(r.stats.total.B.controlSecs, expected.B);
@@ -149,11 +154,11 @@ test("live stats reveal only watched exchanges and end exactly on the final shee
 test("a round's last stretch of control only counts once the horn sounds", () => {
   for (const seed of seeds(400, 31)) {
     const r = simulateFight(flat("a", 75, { plan: plan({ where: 100 }) }), flat("b", 72), { seed });
-    const endsOnTop = r.events.find((e) => !e.finish && r.events[e.index + 1]?.round !== e.round && e.positionAfter.type === "ground");
+    const endsOnTop = r.events.find((e) => !e.finish && r.events[e.index + 1]?.round !== e.round && controllerOf(e.positionAfter));
     if (!endsOnTop) continue;
     const before = tallyStats(r, { events: endsOnTop.index + 1, roundsClosed: endsOnTop.round - 1 });
     const after = tallyStats(r, { events: endsOnTop.index + 1, roundsClosed: endsOnTop.round });
-    const top = endsOnTop.positionAfter.top;
+    const top = controllerOf(endsOnTop.positionAfter);
     assert.equal(after.total[top].controlSecs - before.total[top].controlSecs, ROUND_SECONDS - endsOnTop.t);
     return;
   }

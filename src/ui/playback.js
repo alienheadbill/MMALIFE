@@ -30,7 +30,8 @@ export function stepDurationMs(step) {
   if (e.type === "signature") return 1700;
   if (e.type === "big_shot") return 1400;
   if (e.type === "submission" || e.type === "sub_defended") return 1300;
-  if (e.type === "takedown") return 1100;
+  if (e.type === "takedown" || e.type === "clinch_takedown") return 1100;
+  if (e.type === "referee_break" || e.type === "cage_reversal" || e.type === "clinch_takedown_stuffed") return 1100;
   return 850;
 }
 

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
-  BASE_TECHNIQUES, CATEGORIES, TECHNIQUE_BY_ID, SIGNATURE_BUDGET, STAT_MIN, STAT_MAX,
+  BASE_TECHNIQUES, CATEGORIES, TECHNIQUE_BY_ID, CLINCH_CONTROL_GATE_DISCOUNT, SIGNATURE_BUDGET, STAT_MIN, STAT_MAX,
   budgetUsed, signatureGate, validateLoadout, BOTTOM_GATE_DISCOUNT,
 } from "../engine/moves.js";
 import { cloneLoadout, sentenceCase } from "../ui/loadouts.js";
@@ -11,7 +11,7 @@ const SLIDERS = [
   { key: "risk", label: "Risk", lo: "Safe", hi: "Reckless", help: "Reckless throws more bombs and signature moves, and gets caught more too." },
 ];
 
-const POSITION_LABEL = { standing: "Standing", top: "On top", bottom: "Off the back" };
+const POSITION_LABEL = { standing: "At range", clinch: "In the clinch", top: "On top", bottom: "Off the back" };
 
 // `defaults` is the loadout "Restore defaults" goes back to (the roster
 // default for a CPU fighter, or the last saved loadout for your own fighter).
@@ -106,7 +106,10 @@ export default function LoadoutEditor({ fighter, side = "A", defaults, onSave, o
                 </div>
                 <div className="sig-meta mono">
                   <span>{POSITION_LABEL[position]}</span>
-                  <span>{gate <= 0 ? "Usable even when behind" : `Needs ${gate}% momentum`}</span>
+                  <span>
+                    {gate <= 0 ? "Usable even when behind" : `Needs ${gate}% momentum`}
+                    {position === "clinch" ? ` (${Math.max(0, gate - Math.round(CLINCH_CONTROL_GATE_DISCOUNT * 100))}% with clinch control)` : ""}
+                  </span>
                 </div>
               </div>
             );
