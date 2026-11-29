@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { describeEvent } from "../engine/commentary.js";
-import { buildTimeline, stepDurationMs, latestEventAt, healthPct, staminaPct } from "../ui/playback.js";
+import { tallyStats } from "../engine/stats.js";
+import { buildTimeline, stepDurationMs, latestEventAt, healthPct, staminaPct, statsProgressAt } from "../ui/playback.js";
 import Octagon from "./Octagon.jsx";
+import StatSheet from "./StatSheet.jsx";
 import { sentenceCase } from "../ui/loadouts.js";
 
 // Plays back an ALREADY-FINISHED fight. Everything here is read off the
@@ -12,6 +14,7 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
   const [index, setIndex] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(false);
+  const [tab, setTab] = useState("feed");
 
   const step = steps[index];
 
@@ -28,7 +31,11 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
   const ev = latestEventAt(steps, index);
   const momentum = ev ? ev.momentum : 0;
   const snap = ev ? ev.snapshot : { A: { damage: 0, fatigue: 0 }, B: { damage: 0, fatigue: 0 } };
-  const position = ev ? ev.positionAfter : { type: "standing", top: null };
+  // Between rounds everyone is back in their corner: no clinch or ground
+  // position carries over the horn.
+  const betweenRounds = step.kind === "round_start" || step.kind === "round_end";
+  const position = ev && !betweenRounds ? ev.positionAfter : { type: "standing", top: null };
+  const anchor = clinchAnchor(result.events, ev);
   const round = step.kind === "final" ? (result.finish?.round ?? result.totalRounds) : step.round;
   const clock = step.kind === "round_start" ? "0:00" : step.kind === "round_end" ? "5:00" : ev?.clock ?? "0:00";
   const fx = step.kind === "event" ? effectFor(step.event) : "";
@@ -49,6 +56,12 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
     }
     return lines.reverse().slice(0, 9);
   }, [index, steps, names]);
+
+  // Live stats: a tally of only the exchanges shown so far (see statsProgressAt).
+  const liveStats = useMemo(
+    () => (tab === "stats" ? tallyStats(result, statsProgressAt(steps, index)) : null),
+    [tab, result, steps, index],
+  );
 
   // Center-anchored tug of war: red (A) grows left, blue (B) grows right.
   const fillWidth = Math.abs(momentum) * 50;
@@ -83,20 +96,30 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
       </div>
 
       <div className="live-body">
-        <Octagon position={position} fx={fx} />
-        <ol className="feed" aria-live="polite">
-          {feed.map((l) => l.divider ? (
-            <li key={l.key} className="feed-divider mono">{l.text}</li>
+        <Octagon position={position} fx={fx} names={names} anchor={anchor} />
+        <div className="live-side">
+          <div className="segmented small live-tabs" role="group" aria-label="Show">
+            <button className={tab === "feed" ? "on" : ""} aria-pressed={tab === "feed"} onClick={() => setTab("feed")}>Play-by-play</button>
+            <button className={tab === "stats" ? "on" : ""} aria-pressed={tab === "stats"} onClick={() => setTab("stats")}>Stats</button>
+          </div>
+          {tab === "stats" ? (
+            <StatSheet stats={liveStats} names={names} live compact status={`R${round} ${clock}`} />
           ) : (
-            <li key={l.key} className={`feed-line side-${l.side} ${l.big ? "big" : ""} ${l.signature ? "signature" : ""}`}>
-              <span className="mono feed-clock">{l.clock}</span>
-              <span>
-                {l.signature && <span className="sig-tag mono">SIGNATURE</span>}
-                {l.text}
-              </span>
-            </li>
-          ))}
-        </ol>
+            <ol className="feed" aria-live="polite">
+              {feed.map((l) => l.divider ? (
+                <li key={l.key} className="feed-divider mono">{l.text}</li>
+              ) : (
+                <li key={l.key} className={`feed-line side-${l.side} ${l.big ? "big" : ""} ${l.signature ? "signature" : ""}`}>
+                  <span className="mono feed-clock">{l.clock}</span>
+                  <span>
+                    {l.signature && <span className="sig-tag mono">SIGNATURE</span>}
+                    {l.text}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       </div>
 
       {step.kind === "event" && step.event.type === "signature" && (
@@ -124,7 +147,19 @@ export default function LiveFightViewer({ result, fighterA, fighterB, onDone }) 
   );
 }
 
-const MISSED_LABEL = { strike: "COUNTERED", takedown: "STUFFED", ground_strike: "ESCAPED", top_sub: "ESCAPED", bottom_sub: "ESCAPED" };
+const MISSED_LABEL = {
+  strike: "COUNTERED", takedown: "STUFFED", clinch_strike: "BLOCKED", clinch_takedown: "DEFENDED",
+  ground_strike: "ESCAPED", top_sub: "ESCAPED", bottom_sub: "ESCAPED",
+};
+
+// The index of the exchange where the current clinch began, so the octagon
+// keeps a clinch in one spot on the cage for as long as it lasts.
+function clinchAnchor(events, ev) {
+  if (!ev || ev.positionAfter.type !== "clinch") return 0;
+  let i = ev.index;
+  while (i > 0 && events[i - 1].round === ev.round && events[i - 1].positionAfter.type === "clinch") i--;
+  return i;
+}
 
 function signatureOutcome(e) {
   if (e.finish) return e.signature.category.endsWith("_sub") ? "TAP!" : "FINISH!";
@@ -146,7 +181,7 @@ function FighterStatus({ side, fighter, snap }) {
   return (
     <div className={`status status-${side}`}>
       <div className="status-name">{fighter.name}</div>
-      <div className="status-nick">“{fighter.nickname}”</div>
+      <div className="status-nick">{fighter.nickname ? `“${fighter.nickname}”` : " "}</div>
       <Meter label="HEALTH" pct={hp} kind={hp < 35 ? "danger" : "health"} side={side} />
       <Meter label="STAMINA" pct={st} kind="stamina" side={side} />
     </div>

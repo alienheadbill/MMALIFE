@@ -1,22 +1,13 @@
 import React from "react";
 import { describeResult } from "../engine/commentary.js";
 import { encodeSeed } from "../engine/rng.js";
-import { formatControl } from "../ui/playback.js";
+import StatSheet from "./StatSheet.jsx";
 
 // Exhibition passes onRematch/onNewMatchup; career passes onContinue instead
 // (a career fight is already recorded, so there is no rematch button).
 export default function ResultCard({ result, fighterA, fighterB, onReplay, onRematch, onNewMatchup, onContinue, note }) {
   const names = { A: fighterA.name, B: fighterB.name };
   const winner = result.winner;
-  const { A, B } = result.stats;
-  const rows = [
-    ["Sig. strikes", A.sigLanded, B.sigLanded],
-    ["Takedowns", `${A.tdLanded}/${A.tdAttempts}`, `${B.tdLanded}/${B.tdAttempts}`],
-    ["Sub attempts", A.subAttempts, B.subAttempts],
-    ["Knockdowns", A.knockdowns, B.knockdowns],
-    ["Signature moves", `${A.signatureLanded}/${A.signatureAttempts}`, `${B.signatureLanded}/${B.signatureAttempts}`],
-    ["Control time", formatControl(A.controlSecs), formatControl(B.controlSecs)],
-  ];
 
   return (
     <div className={`result ${winner ? `winner-${winner}` : "draw"}`}>
@@ -38,20 +29,7 @@ export default function ResultCard({ result, fighterA, fighterB, onReplay, onRem
         </div>
       )}
 
-      <div className="stats">
-        <div className="stats-head">
-          <span className="red">{fighterA.name}</span>
-          <span />
-          <span className="blue">{fighterB.name}</span>
-        </div>
-        {rows.map(([label, a, b]) => (
-          <div className="stats-row" key={label}>
-            <b>{a}</b>
-            <span>{label}</span>
-            <b>{b}</b>
-          </div>
-        ))}
-      </div>
+      <StatSheet stats={result.stats} names={names} />
 
       <div className="result-actions">
         {onContinue && <button className="btn-fight" onClick={onContinue}>Back to camp</button>}

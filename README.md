@@ -26,6 +26,9 @@ npm run calibrate  # aggregate outcome report for tuning the engine
 | `src/engine/fight.js` | The fight engine. Pure and seeded: `simulateFight(a, b, { seed, rounds })` returns the same result every time for the same inputs. No React, no `Math.random`. |
 | `src/engine/moves.js` | Signature-move techniques, game plans, momentum gates, and loadout validation. |
 | `src/engine/rng.js` | Seeded RNG (mulberry32) and fight codes, which are the seed in base 36. |
+| `src/engine/clinch.js` | The clinch phase: grip configurations, entries, grip fighting, clinch strikes and takedowns, cage pressure and reversals, breaks and referee separations. |
+| `src/engine/core.js` | Shared attribute ratings and helpers used by the fight and clinch code. |
+| `src/engine/stats.js` | The broadcast stat sheet (significant/total strikes by target, takedowns, control time, knockdowns, sub attempts), per round and in total. It's tallied from the fight's events, and the live viewer uses the same function. |
 | `src/engine/commentary.js` | Play-by-play text. Reads finished events and never feeds back into the engine. |
 | `src/ui/playback.js` | Turns a finished result into a timed playback script. |
 | `src/world/` | Weight classes, the seeded world generator (240 fictional fighters), rankings, and career logic. All pure and tested. |
@@ -59,9 +62,37 @@ Roster round-robin calibration with default loadouts: about 58% of fights end in
 - **Rankings:** beat someone above you and you take their spot. The belt changes hands only in a title fight.
 - **Career integrity:** a career fight is recorded and saved before the replay starts, so refreshing can't re-roll a loss.
 
+### Fight stats
+
+Every fight has a broadcast-style stat sheet, in the live viewer's **Stats** tab and on the result card, for the full fight or any single round. Every number is counted from the fight's own events (`tallyStats`). The live sheet only counts exchanges you've already watched, and when the fight ends it matches the result card exactly.
+
+- The engine decides each exchange's landed significant strikes, takedowns, knockdowns, submission attempts and positions.
+- Attempts, head/body/leg targets and non-significant ground strikes are filled in per exchange from the fighters' striking against defense, fatigue, pace, risk and signature techniques. They use a separate seeded stream, so they never change a fight's outcome.
+- Until the clinch phase arrives (roadmap 4.2), every standing strike is a distance strike, so non-significant strikes only come from the ground.
+- Control time is time on top on the ground.
+- `npm run calibrate` prints the stat bands by weight class and style.
+
+### The clinch
+
+Standing fights now have two ranges: distance and the clinch. Fighters tie up on purpose (wrestlers looking for underhooks and the fence, Muay Thai fighters looking for collar ties), to smother a better striker, to survive after getting rocked, or when a takedown stalls.
+
+- **Grips:** neutral, single collar tie, double collar tie, single underhook, over-under, double underhooks, double overhooks, front body lock and rear standing body lock.
+  - Each grip is a whole configuration of both fighters' arms, so it's always physically consistent: an underhook always faces an overhook, and a two-arm body lock leaves no hand free for a collar tie.
+  - Each grip lists the strikes and takedowns each fighter can actually reach from it. Knees come from the collar tie, trips and throws from over-under, and a mat return needs the back.
+- **Location is separate from grips.** A fighter can be pinned on the fence and still own double underhooks. The position indicator shows both.
+- **What happens in an exchange:** each clinch exchange, the fighter with the initiative fights for grips, strikes, shoots, drives to the fence, reverses, breaks away, or leans and stalls.
+- **The referee:** stalled exchanges build toward a separation. Any real work resets the count.
+- **Control time** counts dominant grips and pinning someone on the fence with a supporting grip. Neutral hand fighting counts for nobody.
+- **Skills from existing attributes:**
+  - Grip fighting: WRESTLING, GRAPPLING, POWER, IQ.
+  - Clinch striking: STRIKING, POWER, IQ.
+  - Clinch takedowns: WRESTLING, GRAPPLING, POWER.
+  - Fatigue and damage weaken all of them.
+- **Clinch signatures:** knee from the Thai clinch, elbow in the clinch, body-lock takedown, suplex, hip throw, inside trip, outside trip, knee tap, mat return. They only fire from a grip that allows them, with a lower momentum gate when the fighter has clinch control.
+
 ### Fight model
 
-A fight is made of rounds, and each round has 8 exchanges. An exchange is a strike exchange, a takedown attempt, a ground exchange (escape, ground and pound, or a submission attempt), or a submission attempt from the bottom. Damage, fatigue, and momentum carry over across the whole fight. Momentum is a -1..1 tug of war that gives whoever holds it a small edge, so it snowballs. That gives the future "Rage" or finisher system something to hook into.
+A fight is made of rounds, and each round has 8 exchanges (about 35 seconds each). An exchange at range is a strike exchange, a takedown attempt or a clinch entry. In the clinch it's grip fighting, clinch strikes, a clinch takedown, cage pressure or a break. On the ground it's an escape, ground and pound, or a submission attempt from top or bottom. Damage, fatigue, and momentum carry over across the whole fight. Momentum is a -1..1 tug of war that gives whoever holds it a small edge, so it snowballs. That gives the future "Rage" or finisher system something to hook into.
 
 The math started from cagelab's round-based sim (output by phase, POWER against CHIN for damage, fatigue driven by CARDIO), rebuilt at exchange granularity. Current calibration for evenly matched 3-rounders: about 40% finishes, KO:sub about 70:30, under 1% draws.
 

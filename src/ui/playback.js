@@ -30,7 +30,8 @@ export function stepDurationMs(step) {
   if (e.type === "signature") return 1700;
   if (e.type === "big_shot") return 1400;
   if (e.type === "submission" || e.type === "sub_defended") return 1300;
-  if (e.type === "takedown") return 1100;
+  if (e.type === "takedown" || e.type === "clinch_takedown") return 1100;
+  if (e.type === "referee_break" || e.type === "cage_reversal" || e.type === "clinch_takedown_stuffed") return 1100;
   return 850;
 }
 
@@ -52,4 +53,18 @@ export function staminaPct(fatigue) {
 
 export function formatControl(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+// How much of the stat sheet playback has revealed at a step: the events
+// shown so far, and the last round that reached the horn. Pass straight to
+// tallyStats(result, ...). Pausing or changing speed only changes when
+// steps happen, never what a step reveals.
+export function statsProgressAt(steps, index) {
+  let events = 0;
+  let roundsClosed = 0;
+  for (let i = 0; i <= Math.min(index, steps.length - 1); i++) {
+    if (steps[i].kind === "event") events++;
+    else if (steps[i].kind === "round_end") roundsClosed = steps[i].round;
+  }
+  return { events, roundsClosed };
 }

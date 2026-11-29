@@ -24,8 +24,8 @@ How a task gets from idea to merged code: [WORKFLOW.md](WORKFLOW.md).
 
 | # | Task | Status |
 | --- | --- | --- |
-| 4.1 | **Fight stat sheet:** significant strikes (landed/attempted, head/body/leg), takedowns (landed/attempted), control time, knockdowns, submission attempts, per round and in total. Shown on the result card like a real broadcast stat graphic. | ⏳ |
-| 4.2 | **Clinch phase:** clinch against the cage and the Thai clinch become positions. They bring knees, dirty boxing, clinch takedowns (body lock, trips, throws), and breaking away. | ⏳ |
+| 4.1 | **Fight stat sheet:** significant strikes (landed/attempted, head/body/leg), takedowns (landed/attempted), control time, knockdowns, submission attempts, per round and in total. Shown on the result card like a real broadcast stat graphic. | ✅ |
+| 4.2 | **Clinch phase:** clinch against the cage and the Thai clinch become positions. They bring knees, dirty boxing, clinch takedowns (body lock, trips, throws), and breaking away. | ✅ |
 | 4.3 | **Real ground positions:** guard, half guard, side control, mount, back mount. Fighters pass, sweep, scramble and stand up, and each submission is only possible from the positions it really comes from. Depends on 4.2. | ⏳ |
 | 4.4 | **Judging to the unified rules:** effective striking and grappling come first, then effective aggression, then cage control. 10-8 rounds go by impact, dominance and duration. Three judges can see a close round differently. | ⏳ |
 | 4.5 | **Stoppages done right:** referee stoppage when there's no intelligent defense, doctor stoppage for cuts, corner stoppage between rounds. Shown as the real result types (TKO (doctor stoppage), TKO (corner stoppage)). | ⏳ |

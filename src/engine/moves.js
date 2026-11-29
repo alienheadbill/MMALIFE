@@ -11,7 +11,8 @@
 //
 //   signatures  - exactly 4 signature moves: the fighter's best real MMA
 //                 techniques, each picked once from TECHNIQUES (which fixes
-//                 its category and the position it's used from), with power
+//                 its category and the position it's used from: distance,
+//                 clinch, top or guard), with power
 //                 and speed ratings (1-5) drawn from a shared budget. They
 //                 are always shown by their real technique name; players
 //                 don't name moves, to keep the sim true to real MMA.
@@ -28,6 +29,8 @@ export const STAT_MAX = 5;
 export const CATEGORIES = {
   strike: { label: "Strike", position: "standing" },
   takedown: { label: "Takedown", position: "standing" },
+  clinch_strike: { label: "Clinch strike", position: "clinch" },
+  clinch_takedown: { label: "Clinch takedown", position: "clinch" },
   ground_strike: { label: "Ground strike", position: "top" },
   top_sub: { label: "Submission (top)", position: "top" },
   bottom_sub: { label: "Submission (guard)", position: "bottom" },
@@ -44,13 +47,20 @@ export const BASE_TECHNIQUES = [
   { id: "spinning_backfist", name: "spinning backfist", category: "strike" },
   { id: "spinning_back_kick", name: "spinning back kick", category: "strike" },
   { id: "superman_punch", name: "superman punch", category: "strike" },
-  { id: "clinch_knee", name: "knee from the Thai clinch", category: "strike" },
+
+  { id: "clinch_knee", name: "knee from the Thai clinch", category: "clinch_strike" },
+  { id: "clinch_elbow", name: "elbow in the clinch", category: "clinch_strike" },
 
   { id: "double_leg", name: "double-leg takedown", category: "takedown" },
   { id: "single_leg", name: "single-leg takedown", category: "takedown" },
-  { id: "body_lock", name: "body-lock takedown", category: "takedown" },
-  { id: "suplex", name: "suplex", category: "takedown" },
-  { id: "judo_throw", name: "hip throw", category: "takedown" },
+
+  { id: "body_lock", name: "body-lock takedown", category: "clinch_takedown" },
+  { id: "suplex", name: "suplex", category: "clinch_takedown" },
+  { id: "judo_throw", name: "hip throw", category: "clinch_takedown" },
+  { id: "inside_trip", name: "inside trip", category: "clinch_takedown" },
+  { id: "outside_trip", name: "outside trip", category: "clinch_takedown" },
+  { id: "knee_tap", name: "knee tap", category: "clinch_takedown" },
+  { id: "mat_return", name: "mat return", category: "clinch_takedown" },
 
   { id: "elbow_storm", name: "ground-and-pound elbows", category: "ground_strike" },
   { id: "mounted_punches", name: "punches from mount", category: "ground_strike" },
@@ -76,6 +86,11 @@ export const DEFAULT_PLAN = Object.freeze({ pace: 50, where: 50, risk: 50 });
 // Guard submissions are comeback moves: from the bottom, a move's momentum
 // gate drops by this much, so a fighter who's slightly behind can still try one.
 export const BOTTOM_GATE_DISCOUNT = 0.5;
+
+// In the clinch, a fighter who holds control (a dominant grip, or pinning
+// the opponent on the fence) has the opening for a go-to knee or trip, so
+// the gate drops a little. It still has to be the right grip for the move.
+export const CLINCH_CONTROL_GATE_DISCOUNT = 0.3;
 
 // Momentum (from the attacker's side, 0..1) needed to attempt this move.
 // 1/1 -> 0.33, 3/2 -> 0.50, 5/5 -> 0.77.
