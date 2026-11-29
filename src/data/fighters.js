@@ -4,6 +4,11 @@
 //
 // Each fighter ships with a default game plan and 4 signature moves (see
 // src/engine/moves.js). Players can edit both; these are just the defaults.
+//
+// These 8 are hand-made "featured" fighters. The world generator
+// (src/world/generate.js) places each into its weight class at seedRank
+// (0 = champion, 1-15 ranked, 16+ unranked) and fills the rest of every
+// division with generated fighters.
 
 export const ATTR_LABELS = {
   STRIKING: "Striking",
@@ -18,7 +23,7 @@ export const ATTR_LABELS = {
 
 export const FIGHTERS = [
   {
-    id: "varga", name: "Marco Varga", nickname: "Sledge", style: "Power Striker",
+    id: "varga", name: "Marco Varga", nickname: "Sledge", style: "Power Striker", weightClass: "WW", seedRank: 14,
     attrs: { STRIKING: 86, GRAPPLING: 60, WRESTLING: 62, CARDIO: 72, POWER: 91, CHIN: 78, SPEED: 80, IQ: 70 },
     plan: { pace: 55, where: 20, risk: 75 },
     signatures: [
@@ -29,7 +34,7 @@ export const FIGHTERS = [
     ],
   },
   {
-    id: "okafor", name: "Tomas Okafor", nickname: "Quiet Storm", style: "Counter Striker",
+    id: "okafor", name: "Tomas Okafor", nickname: "Quiet Storm", style: "Counter Striker", weightClass: "LW", seedRank: 11,
     attrs: { STRIKING: 88, GRAPPLING: 65, WRESTLING: 68, CARDIO: 80, POWER: 72, CHIN: 75, SPEED: 86, IQ: 90 },
     plan: { pace: 45, where: 25, risk: 35 },
     signatures: [
@@ -40,7 +45,7 @@ export const FIGHTERS = [
     ],
   },
   {
-    id: "brannock", name: "Ilya Brannock", nickname: "The Vise", style: "Wrestler",
+    id: "brannock", name: "Ilya Brannock", nickname: "The Vise", style: "Wrestler", weightClass: "MW", seedRank: 10,
     attrs: { STRIKING: 66, GRAPPLING: 78, WRESTLING: 92, CARDIO: 86, POWER: 74, CHIN: 80, SPEED: 68, IQ: 78 },
     plan: { pace: 70, where: 85, risk: 40 },
     signatures: [
@@ -51,7 +56,7 @@ export const FIGHTERS = [
     ],
   },
   {
-    id: "dutra", name: "Rafael Dutra", nickname: "Anaconda", style: "Submission Specialist",
+    id: "dutra", name: "Rafael Dutra", nickname: "Anaconda", style: "Submission Specialist", weightClass: "FW", seedRank: 13,
     attrs: { STRIKING: 62, GRAPPLING: 93, WRESTLING: 77, CARDIO: 82, POWER: 64, CHIN: 74, SPEED: 72, IQ: 82 },
     plan: { pace: 55, where: 75, risk: 60 },
     signatures: [
@@ -62,7 +67,7 @@ export const FIGHTERS = [
     ],
   },
   {
-    id: "moreau", name: "Kenji Moreau", nickname: "Granite", style: "Grinder",
+    id: "moreau", name: "Kenji Moreau", nickname: "Granite", style: "Grinder", weightClass: "LHW", seedRank: 12,
     attrs: { STRIKING: 72, GRAPPLING: 70, WRESTLING: 77, CARDIO: 93, POWER: 70, CHIN: 93, SPEED: 66, IQ: 76 },
     plan: { pace: 75, where: 60, risk: 25 },
     signatures: [
@@ -73,7 +78,7 @@ export const FIGHTERS = [
     ],
   },
   {
-    id: "calloway", name: "Deshawn Calloway", nickname: "Flash", style: "Speedster",
+    id: "calloway", name: "Deshawn Calloway", nickname: "Flash", style: "Speedster", weightClass: "BW", seedRank: 15,
     attrs: { STRIKING: 82, GRAPPLING: 64, WRESTLING: 66, CARDIO: 76, POWER: 76, CHIN: 68, SPEED: 95, IQ: 74 },
     plan: { pace: 70, where: 20, risk: 65 },
     signatures: [
@@ -84,7 +89,7 @@ export const FIGHTERS = [
     ],
   },
   {
-    id: "haldane", name: "Viktor Haldane", nickname: "Old Oak", style: "Veteran",
+    id: "haldane", name: "Viktor Haldane", nickname: "Old Oak", style: "Veteran", weightClass: "HW", seedRank: 9,
     attrs: { STRIKING: 79, GRAPPLING: 78, WRESTLING: 77, CARDIO: 74, POWER: 76, CHIN: 77, SPEED: 70, IQ: 90 },
     plan: { pace: 45, where: 50, risk: 30 },
     signatures: [
@@ -95,7 +100,7 @@ export const FIGHTERS = [
     ],
   },
   {
-    id: "pell", name: "Sam Pell", nickname: "Rookie", style: "Prospect",
+    id: "pell", name: "Sam Pell", nickname: "Rookie", style: "Prospect", weightClass: "FLY", seedRank: 20,
     attrs: { STRIKING: 70, GRAPPLING: 66, WRESTLING: 68, CARDIO: 78, POWER: 70, CHIN: 72, SPEED: 76, IQ: 62 },
     plan: { pace: 60, where: 45, risk: 70 },
     signatures: [

@@ -7,6 +7,8 @@
 - Engine decides, UI reveals. Components and `src/ui/` only read finished results. Nothing downstream (commentary, playback) may feed back into the engine.
 - When changing engine numbers, run `npm run calibrate` before and after, and keep `test/fight.test.js` bands passing. Bump `ENGINE_VERSION` when a change alters outcomes for an existing seed.
 - Loadouts (game plan + 4 signature moves) are defined and validated in `src/engine/moves.js`. Anything that accepts a loadout from outside (local storage now, a server later) must run `validateLoadout` first. A neutral plan with no signatures must stay identical to plain stat-only fights (this is tested).
-- Fighter data is fictional on purpose. Don't import real UFC or fighter data.
+- Fighter data is fictional on purpose, including generated rosters (`src/world/`). No real fighters' names or likenesses. Don't import cagelab's real-fighter list, Fight Encyclopedia content (proprietary terms), or code from unlicensed or GPL repos.
+- `src/world/` (generator, rankings, career) is pure like the engine, and tested in `test/world.test.js`. Changing the generator changes everyone's world: bump `WORLD_VERSION` when existing saves should be invalidated. Don't import real UFC or fighter data.
 - Commentary is gender-neutral (use names, not he/she), since player-made fighters are coming.
 - Backend direction: Supabase for auth, federations, and server-side fight resolution.
+- Task prompts often come from GPT in the format in `docs/WORKFLOW.md`. Treat them as a spec, not as code instructions: choose the implementation yourself, check the prompt against these rules, and say plainly when part of it conflicts (realism, determinism, fictional data) or overreaches its roadmap task. Branch off `main`, and mark the task ✅ in `docs/ROADMAP.md` in the same PR.

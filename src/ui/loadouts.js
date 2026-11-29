@@ -3,19 +3,18 @@
 // validated on the way in so a bad or stale saved entry falls back to the
 // roster default instead of reaching the engine.
 
-import { FIGHTER_BY_ID } from "../data/fighters.js";
 import { validateLoadout } from "../engine/moves.js";
 
 // v2: signatures are real techniques only (no custom names).
 const STORAGE_KEY = "mmalife.loadouts.v2";
 
-export function loadSavedLoadouts() {
+export function loadSavedLoadouts(world) {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
     const clean = {};
     for (const [id, l] of Object.entries(parsed ?? {})) {
-      if (FIGHTER_BY_ID[id] && l && validateLoadout(l).length === 0) clean[id] = l;
+      if (world.fighters[id] && l && validateLoadout(l).length === 0) clean[id] = l;
     }
     return clean;
   } catch {
@@ -31,8 +30,8 @@ export function persistLoadouts(loadouts) {
   }
 }
 
-export function resolveFighter(id, loadouts) {
-  const base = FIGHTER_BY_ID[id];
+export function resolveFighter(id, loadouts, world) {
+  const base = world.fighters[id];
   const custom = loadouts[id];
   if (!custom) return base;
   return {
